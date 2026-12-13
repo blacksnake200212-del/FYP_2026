@@ -132,15 +132,15 @@ ul code{{color:#0F172A;font-size:13px}}
 </style></head><body>
 <header><img src="{asset('public_app', 'app-icon.png')}"><img src="{asset('operator_app', 'app-icon.png')}">
 <div><h1>SDAS logo &amp; app assets</h1>
-<p>The stage ring: the four alert stages of the Tabbowa Dam warning system (normal, pre-warning, clear area, danger)
-around the water. One mark for both apps, blue for the public app and dark for the operator console.</p></div></header>
+<p>The level sensor: the ultrasonic sensor mounted on the dam sends colour-coded waves (normal, pre-warning, danger)
+down to the reservoir the dam holds back. One mark for both apps, blue for the public app and dark for the operator console.</p></div></header>
 {sections}
 <div class="bottom">
   <div class="card"><h3>The mark <small>sdas-mark-*.svg, transparent</small></h3>
     <div class="marks"><div style="background:#0369A1"><img src="{mark_pub}"></div>
     <div style="background:#020617"><img src="{mark_op}"></div></div>
     <p style="font-size:12.5px;color:#64748B;margin-top:14px;line-height:1.5">In the apps the mark is drawn live
-    (SdasMark.js): a white knob rides the ring to the current water level.</p></div>
+    (SdasMark.js): the sensor waves pulse and the water rises to the current level.</p></div>
   <div class="card"><h3>Colours</h3>{stages}{themes}</div>
   <div class="card"><h3>Files <small>in each app's assets/</small></h3><ul>
     <li><code>app-icon.png</code> &mdash; 1024 px, no transparency (iOS + Android)</li>

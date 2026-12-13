@@ -1,6 +1,6 @@
-// SDAS animated launch screen. It continues from the native splash image (the same ring mark on
-// the same colour as app.json's expo-splash-screen plugin), then: the knob sweeps round the
-// stage ring to the level, ripples start,
+// SDAS animated launch screen. It continues from the native splash image (the same sensor mark on
+// the same colour as the expo-splash-screen plugin in app.json), then the
+// sensor waves start pulsing and the water rises to the level,
 // the S-D-A-S letters drop in one by one, the tagline fades up, and a 4-stage loader runs.
 // It leaves (fade + slight zoom) once the intro has played AND `ready` is true, then calls onFinish.
 import React, { useEffect, useRef, useState } from 'react';

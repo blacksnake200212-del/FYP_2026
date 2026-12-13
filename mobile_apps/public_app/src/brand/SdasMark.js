@@ -1,39 +1,52 @@
-// The SDAS mark, drawn live: the 4-stage ring (green NORMAL, yellow PRE-WARNING,
-// orange CLEAR AREA, red DANGER) around a white wave. Same artwork as the app icon and splash
-// (mobile_apps/brand/logo_marks.py, option B). A white knob rides the ring to `level` (0-100 %),
-// so the logo itself shows the live reservoir stage.
+// The SDAS mark, drawn live: the ultrasonic level sensor mounted on the dam sends colour-coded
+// waves (green, yellow, red) down to the reservoir the dam holds back. Same artwork as the app
+// icon and splash (mobile_apps/brand/logo_marks.py, option F). In the app the waves pulse like a
+// sonar ping and the water rises to `level` (0-100 %), so the logo shows the live reservoir level.
 // Built from React Native views + react-native-svg only. Keep this file identical in both apps.
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 export const SDAS_THEMES = {
-  public: { wave: '#FFFFFF', ripple: '#7DD3FC' },
-  operator: { wave: '#FFFFFF', ripple: '#2DD4BF' }
+  public: { water: '#7DD3FC', cut: '#0369A1', body: '#FFFFFF', ripple: '#BAE6FD' },
+  operator: { water: '#2DD4BF', cut: '#0B1220', body: '#FFFFFF', ripple: '#5EEAD4' }
 };
 
-// Geometry in the logo's 1024-unit art frame; the view box is cropped to the ring.
-const CX = 512;
-const CY = 548; // ring centre (the logo drops the ring 36 units so it looks centred)
-const R = 270;
-const STROKE = 72;
-const VIEW = 660; // crop: ring outer diameter 612 + margin
-const VIEWBOX = `${CX - VIEW / 2} ${CY - VIEW / 2} ${VIEW} ${VIEW}`;
-const WAVE = 'M352 576q40-72 80 0t80 0 80 0 80 0';
-
 const STAGES = ['#22C55E', '#FACC15', '#F97316', '#EF4444'];
-// Four equal arcs from 135 deg to 405 deg (open at the bottom), with small gaps between them.
-const RING = STAGES.map((color, i) => ({ color, a0: 135 + 67.5 * i + 4, a1: 135 + 67.5 * i + 63.5 }));
-// The stages are not equal in size (0-60, 60-80, 80-85, 85-100 %), so the knob angle is mapped
-// piecewise: it always sits in the arc of the current stage.
-const KNOB_IN = [0, 59.99, 60, 79.99, 80, 84.99, 85, 100];
-const KNOB_DEG = RING.flatMap((s) => [s.a0, s.a1]);
 
-function arcPath(a0, a1) {
-  const p = (a) => [CX + R * Math.cos((a * Math.PI) / 180), CY + R * Math.sin((a * Math.PI) / 180)];
+// Geometry in the logo's 1024-unit art frame; the view box is a square around the artwork.
+const VIEW = 790;
+const VX = 117;
+const VY = 135;
+const VIEWBOX = `${VX} ${VY} ${VIEW} ${VIEW}`;
+
+// Sensor waves: arcs around the sensor face, pointing down at the water.
+const PING_CX = 452;
+const PING_CY = 330;
+const WAVES = [
+  { r: 108, color: STAGES[0] },
+  { r: 178, color: STAGES[1] },
+  { r: 248, color: STAGES[3] }
+];
+
+// Reservoir box (behind the dam). Water top: 860 at level 0, 560 (dam crest) at level 100.
+const WATER_X = 140;
+const WATER_Y = 520;
+const WATER_W = 608;
+const WATER_H = 364;
+const waterTopFor = (level) => 860 - level * 3;
+const WAVE_LEN = 88;
+const WATER_D = (() => {
+  let d = 'M0 30';
+  for (let i = 0; i < 10; i += 1) d += ` q${WAVE_LEN / 2} -30 ${WAVE_LEN} 0`;
+  return `${d} V420 H0 Z`;
+})();
+
+function arcPath(cx, cy, r, a0, a1) {
+  const p = (a) => [cx + r * Math.cos((a * Math.PI) / 180), cy + r * Math.sin((a * Math.PI) / 180)];
   const [x0, y0] = p(a0);
   const [x1, y1] = p(a1);
-  return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
 }
 
 export function stageColor(level) {
@@ -45,8 +58,8 @@ export default function SdasMark({ size = 120, level = 62, variant = 'public', a
   const k = size / VIEW; // art units -> px
 
   const lv = useRef(new Animated.Value(0)).current; // animated level 0..100
-  const bob = useRef(new Animated.Value(0)).current; // wave bob 0..1..0
-  const rip = useRef(new Animated.Value(0)).current;
+  const drift = useRef(new Animated.Value(0)).current; // water surface drift 0..1
+  const ping = useRef(new Animated.Value(0)).current; // sonar ping 0..1
 
   const clamped = Math.max(0, Math.min(100, Number(level) || 0));
   useEffect(() => {
@@ -55,99 +68,91 @@ export default function SdasMark({ size = 120, level = 62, variant = 'public', a
 
   useEffect(() => {
     if (!animated) return undefined;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(bob, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(bob, { toValue: 0, duration: 1300, easing: Easing.inOut(Easing.sin), useNativeDriver: true })
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
+    const d = Animated.loop(Animated.timing(drift, { toValue: 1, duration: 2600, easing: Easing.linear, useNativeDriver: true }));
+    const p = Animated.loop(Animated.timing(ping, { toValue: 1, duration: 1800, easing: Easing.linear, useNativeDriver: true }));
+    d.start();
+    p.start();
+    return () => { d.stop(); p.stop(); };
   }, [animated]);
 
-  useEffect(() => {
-    if (!ripple) return undefined;
-    const loop = Animated.loop(Animated.timing(rip, { toValue: 1, duration: 2200, easing: Easing.out(Easing.quad), useNativeDriver: true }));
-    loop.start();
-    return () => loop.stop();
-  }, [ripple]);
+  // Water layer offset inside the reservoir box (the path's surface sits 30 units below its top).
+  const waterY = lv.interpolate({
+    inputRange: [0, 100],
+    outputRange: [(waterTopFor(0) - 30 - WATER_Y) * k, (waterTopFor(100) - 30 - WATER_Y) * k]
+  });
 
-  const knobRotate = lv.interpolate({ inputRange: KNOB_IN, outputRange: KNOB_DEG.map((d) => `${d}deg`) });
-  const ringPx = 2 * R * k; // ring centre-line diameter in px
-  const knob = Math.max(8, 96 * k); // knob diameter: a little wider than the ring stroke
-  const dot = knob * 0.46;
-
-  const rippleRing = (phase) => {
-    const p = Animated.modulo(Animated.add(rip, phase), 1);
-    return (
-      <Animated.View
-        key={phase}
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: (size - ringPx) / 2,
-          top: (size - ringPx) / 2,
-          width: ringPx,
-          height: ringPx,
-          borderRadius: ringPx / 2,
-          borderWidth: Math.max(2, 10 * k),
-          borderColor: th.ripple,
-          opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
-          transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [1, 1.4] }) }]
-        }}
-      />
-    );
+  // Each wave lights up in turn, nearest first, like a sonar ping travelling down.
+  const waveOpacity = (i) => {
+    if (!animated) return 1;
+    const a = i * 0.22;
+    return ping.interpolate({ inputRange: [0, a, a + 0.12, a + 0.45, 1], outputRange: [0.35, 0.35, 1, 0.35, 0.35] });
   };
+  const echoOpacity = ping.interpolate({ inputRange: [0, 0.6, 0.75, 1], outputRange: [0, 0, 0.6, 0] });
+
+  const layer = { position: 'absolute', left: 0, top: 0, width: size, height: size };
 
   return (
     <View style={{ width: size, height: size }}>
-      {ripple && [0, 0.5].map(rippleRing)}
-
-      {/* 4-stage ring */}
-      <Svg width={size} height={size} viewBox={VIEWBOX} style={{ position: 'absolute' }}>
-        {RING.map((s) => (
-          <Path key={s.color} d={arcPath(s.a0, s.a1)} stroke={s.color} strokeWidth={STROKE} strokeLinecap="round" fill="none" />
-        ))}
-      </Svg>
-
-      {/* Wave, gently bobbing */}
-      <Animated.View
+      {/* Reservoir water, rising to the level */}
+      <View
         pointerEvents="none"
         style={{
           position: 'absolute',
-          left: 0,
-          top: 0,
-          width: size,
-          height: size,
-          transform: [{ translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [6 * k, -14 * k] }) }]
+          left: (WATER_X - VX) * k,
+          top: (WATER_Y - VY) * k,
+          width: WATER_W * k,
+          height: WATER_H * k,
+          overflow: 'hidden'
         }}
       >
-        <Svg width={size} height={size} viewBox={VIEWBOX}>
-          <Path d={WAVE} stroke={th.wave} strokeWidth={84} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </Svg>
-      </Animated.View>
-
-      {/* Level knob riding the ring (rotates about the ring centre = centre of this box) */}
-      <Animated.View
-        pointerEvents="none"
-        style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, transform: [{ rotate: knobRotate }] }}
-      >
-        <View
+        <Animated.View
           style={{
-            position: 'absolute',
-            left: size / 2 + R * k - knob / 2,
-            top: size / 2 - knob / 2,
-            width: knob,
-            height: knob,
-            borderRadius: knob / 2,
-            backgroundColor: '#FFFFFF',
-            alignItems: 'center',
-            justifyContent: 'center'
+            width: (WATER_W + WAVE_LEN * 2) * k,
+            height: 420 * k,
+            transform: [
+              { translateY: waterY },
+              { translateX: animated ? drift.interpolate({ inputRange: [0, 1], outputRange: [0, -WAVE_LEN * 2 * k] }) : 0 }
+            ]
           }}
         >
-          <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: stageColor(clamped) }} />
-        </View>
-      </Animated.View>
+          <Svg width={(WATER_W + WAVE_LEN * 2) * k} height={420 * k} viewBox={`0 0 ${WATER_W + WAVE_LEN * 2} 420`}>
+            <Path d={WATER_D} fill={th.water} />
+          </Svg>
+        </Animated.View>
+      </View>
+
+      {/* Dam, gate, sensor pole and the sensor itself */}
+      <Svg width={size} height={size} viewBox={VIEWBOX} style={{ position: 'absolute' }}>
+        <Path d="M664 548h76l144 336H640Z" fill={th.body} />
+        <Rect x={654} y={800} width={58} height={46} rx={8} fill={th.cut} />
+        <Rect x={680} y={226} width={30} height={330} rx={12} fill={th.body} />
+        <Rect x={600} y={226} width={110} height={30} rx={12} fill={th.body} />
+        <Rect x={256} y={180} width={392} height={156} rx={38} fill={th.body} />
+        {[362, 542].map((cx) => (
+          <React.Fragment key={cx}>
+            <Circle cx={cx} cy={258} r={50} fill={th.cut} />
+            <Circle cx={cx} cy={258} r={28} stroke="#94A3B8" strokeWidth={10} fill="none" />
+          </React.Fragment>
+        ))}
+      </Svg>
+
+      {/* Sensor waves (one layer each so they can pulse separately) */}
+      {WAVES.map((w, i) => (
+        <Animated.View key={w.r} pointerEvents="none" style={[layer, { opacity: waveOpacity(i) }]}>
+          <Svg width={size} height={size} viewBox={VIEWBOX}>
+            <Path d={arcPath(PING_CX, PING_CY, w.r, 52, 128)} stroke={w.color} strokeWidth={42} strokeLinecap="round" fill="none" />
+          </Svg>
+        </Animated.View>
+      ))}
+
+      {/* Optional echo: a faint outer wave on the splash and welcome screens */}
+      {ripple && animated && (
+        <Animated.View pointerEvents="none" style={[layer, { opacity: echoOpacity }]}>
+          <Svg width={size} height={size} viewBox={VIEWBOX}>
+            <Path d={arcPath(PING_CX, PING_CY, 318, 58, 122)} stroke={th.ripple} strokeWidth={26} strokeLinecap="round" fill="none" />
+          </Svg>
+        </Animated.View>
+      )}
     </View>
   );
 }
