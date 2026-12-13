@@ -22,6 +22,14 @@ for app in operator_app public_app; do
     render "$HERE/logo/$app-$kind.svg" "$APPS/$app/assets/$kind.png"
   done
 done
+# Brand sheet: every asset on one page (brand/sdas-brand-sheet.png).
+python "$HERE/brand_sheet.py" >/dev/null
+SHEET_PROF="$(mktemp -d -p "$PROFILES")"
+rm -f "$HERE/sdas-brand-sheet.png"
+"$EDGE" --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files \
+  --user-data-dir="$(cygpath -w "$SHEET_PROF")" --window-size=1600,2000 \
+  --screenshot="$(cygpath -w "$HERE/sdas-brand-sheet.png")" "file:///$(cygpath -m "$HERE/brand-sheet.html")" 2>/dev/null
+
 rm -rf "$PROFILES" 2>/dev/null || true   # Edge may still hold files; the temp dir is cleaned later
 
 # App icons must have no transparency (iOS rejects alpha); flatten them to RGB.
@@ -38,4 +46,12 @@ for app in ("operator_app", "public_app"):
         if kind == "app-icon":
             im.convert("RGB").save(p)
         print(f"{app}/assets/{kind}.png", im.size, Image.open(p).mode)
+# Trim the empty space under the brand sheet.
+sheet = apps / "brand" / "sdas-brand-sheet.png"
+if sheet.exists():
+    from PIL import ImageChops
+    im = Image.open(sheet).convert("RGB")
+    box = ImageChops.difference(im, Image.new("RGB", im.size, (241, 245, 249))).getbbox()
+    im.crop((0, 0, im.width, box[3] + 48)).save(sheet)
+    print("brand/sdas-brand-sheet.png", Image.open(sheet).size)
 PY
