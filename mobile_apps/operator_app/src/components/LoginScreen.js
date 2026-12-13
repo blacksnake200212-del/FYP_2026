@@ -10,10 +10,10 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
-  SafeAreaView
+  ScrollView
 } from 'react-native';
 import { supabase } from '../supabaseClient';
+import SdasMark from '../brand/SdasMark';
 import {
   WaterDropIcon,
   UserIcon,
@@ -57,14 +57,23 @@ export default function LoginScreen({ onLoginSuccess }) {
       }
 
       if (data?.user) {
-        // 2. Fetch role from profiles
-        const { data: profile } = await supabase
+        // 2. Fetch role from profiles. Only OPERATOR / ADMIN may use the console; a missing
+        // profile, a failed lookup or a PENDING account is refused (never assumed OPERATOR).
+        const { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select('role, full_name, email')
           .eq('user_id', data.user.id)
-          .single();
+          .maybeSingle();
 
-        const role = profile?.role || 'OPERATOR';
+        const role = profile?.role;
+        if (profileError || (role !== 'OPERATOR' && role !== 'ADMIN')) {
+          await supabase.auth.signOut();
+          throw new Error(
+            profileError
+              ? 'Could not check your operator role. Check the connection and try again.'
+              : 'This account is waiting for an administrator to approve it as an operator.'
+          );
+        }
         const fullName = profile?.full_name || data.user.email.split('@')[0];
 
         onLoginSuccess({
@@ -82,23 +91,22 @@ export default function LoginScreen({ onLoginSuccess }) {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Header Brand Section */}
           <View style={styles.brandSection}>
             {/* Hexagonal Tech Badge */}
-            <View style={styles.hexBadge}>
-              <View style={styles.hexInner}>
-                <WaterDropIcon size={34} color="#00F0FF" />
-              </View>
-            </View>
+            <SdasMark size={110} level={62} variant="operator" ripple />
 
-            <Text style={styles.appTitle}>Smart Dam</Text>
-            <Text style={styles.appSubtitle}>Operator Panel</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>
+              <Text style={[styles.appTitle, { letterSpacing: 4 }]}>SDAS</Text>
+              <View style={styles.opsTag}><Text style={styles.opsTagText}>OPS</Text></View>
+            </View>
+            <Text style={styles.appSubtitle}>Smart Dam Alert System  •  Operator Panel</Text>
             <Text style={styles.mottoText}>Control  •  Monitor  •  Respond</Text>
           </View>
 
@@ -211,11 +219,24 @@ export default function LoginScreen({ onLoginSuccess }) {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  opsTag: {
+    marginLeft: 8,
+    backgroundColor: '#FACC15',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2
+  },
+  opsTagText: {
+    color: '#0B1220',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#0B132B'

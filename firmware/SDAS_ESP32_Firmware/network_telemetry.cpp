@@ -444,6 +444,20 @@ void TelemetryManager::mqttCallback(char* topic, byte* payload, unsigned int len
     }
 }
 
+// The database only accepts readings and command-status changes from requests that carry
+// the node's device key (database/rls_hardening.sql, public.is_device()). Without
+// SDAS_DEVICE_KEY in secrets.h those requests are rejected once rls_hardening.sql is applied.
+#ifndef SDAS_DEVICE_KEY
+#warning "SDAS_DEVICE_KEY is not set in secrets.h: Supabase will reject telemetry and command updates after rls_hardening.sql"
+#endif
+static void addDeviceKeyHeader(HTTPClient& http) {
+#ifdef SDAS_DEVICE_KEY
+    http.addHeader("x-device-key", SDAS_DEVICE_KEY);
+#else
+    (void)http;
+#endif
+}
+
 void TelemetryManager::buildRestEndpoint(const char* tablePath, char* outBuf, size_t outSize) const {
     const char* base = SUPABASE_URL;
     size_t len = strlen(base);
@@ -492,6 +506,7 @@ void TelemetryManager::sendSupabaseTelemetry(const SensorData& sensors, const Sy
     http.addHeader("apikey", SUPABASE_ANON_KEY);
     http.addHeader("Authorization", authHeader);
     http.addHeader("Prefer", "return=minimal");
+    addDeviceKeyHeader(http);
     
     // FIX: when the DHT22 has no valid reading, send null instead of the 28 C / 75 % defaults
     // (the database stores 0, which the dashboard shows as "--" and a DHT fault).
@@ -681,6 +696,7 @@ bool TelemetryManager::patchCommandStatus(const char* id, const char* newStatus)
         patchHttp.addHeader("apikey", SUPABASE_ANON_KEY);
         patchHttp.addHeader("Authorization", authHeader);
         patchHttp.addHeader("Prefer", "return=minimal");
+        addDeviceKeyHeader(patchHttp);
         code = patchHttp.PATCH((uint8_t*)body, strlen(body));
         patchHttp.end();
     }
@@ -730,6 +746,7 @@ void TelemetryManager::pollSupabaseCommands() {
     snprintf(authHeader, sizeof(authHeader), "Bearer %s", SUPABASE_ANON_KEY);
     http.addHeader("apikey", SUPABASE_ANON_KEY);
     http.addHeader("Authorization", authHeader);
+    addDeviceKeyHeader(http);
 
     int httpCode = http.GET();
     if (httpCode != 200) {

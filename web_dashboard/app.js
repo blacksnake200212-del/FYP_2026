@@ -617,8 +617,6 @@ if (el.btnRefresh) {
 // AUTHORIZED OPERATOR SUPABASE AUTHENTICATION & USER MANAGEMENT ENGINE
 // ============================================================================
 
-const MASTER_PIN = '1234';
-
 const operatorSession = {
   isAuthorized: false,
   user: null,
@@ -787,45 +785,49 @@ async function initSupabaseAuth() {
   // 2. Check existing active session on page launch
   try {
     const { data: { session } } = await supabaseClient.auth.getSession();
+    // Only a real Supabase session can unlock the console (the old Master-PIN session that
+    // was restored from sessionStorage has been removed).
+    sessionStorage.removeItem('sdas_operator_auth');
+    sessionStorage.removeItem('sdas_operator_name');
     if (session?.user) {
       await applyAuthenticatedUser(session.user);
-    } else {
-      // Check emergency PIN session in sessionStorage
-      const savedAuth = sessionStorage.getItem('sdas_operator_auth');
-      const savedName = sessionStorage.getItem('sdas_operator_name');
-      if (savedAuth === 'true' && savedName) {
-        operatorSession.isAuthorized = true;
-        operatorSession.fullName = savedName;
-        operatorSession.email = 'field.operator@sdas.local';
-        operatorSession.role = 'OPERATOR';
-        updateOperatorUiState();
-      }
     }
   } catch (e) {
     console.warn('[Supabase Auth] Session fetch:', e.message);
   }
 }
 
-// Apply authenticated Supabase user profile
+// Apply authenticated Supabase user profile. Returns true only for OPERATOR / ADMIN.
 async function applyAuthenticatedUser(user) {
-  if (!user) return;
+  if (!user) return false;
 
-  let fullName = user.user_metadata?.full_name || user.email.split('@')[0];
-  let role = user.user_metadata?.role || 'OPERATOR';
-
-  // Attempt to fetch profile from profiles table
+  // Only the profiles row decides the role (an admin sets it). user_metadata is whatever the
+  // person typed at sign-up, so it must never grant access; a missing profile or a failed
+  // lookup means no access, and new accounts stay PENDING until an admin approves them.
+  let profile = null;
   try {
-    const { data: profile } = await supabaseClient
+    const { data, error } = await supabaseClient
       .from('profiles')
       .select('role, full_name, email')
       .eq('user_id', user.id)
-      .single();
-
-    if (profile) {
-      if (profile.full_name) fullName = profile.full_name;
-      if (profile.role) role = profile.role;
-    }
+      .maybeSingle();
+    if (!error) profile = data;
   } catch (err) {}
+
+  const role = profile?.role;
+  if (role !== 'OPERATOR' && role !== 'ADMIN') {
+    try { await supabaseClient.auth.signOut(); } catch (e) {}
+    applyLoggedOutState();
+    const errBox = document.getElementById('signin-error');
+    if (errBox) {
+      errBox.textContent = profile
+        ? '⏳ This account is waiting for an administrator to approve it as an operator.'
+        : '⚠️ Could not confirm an operator role for this account. Try again or contact an administrator.';
+      errBox.style.display = 'block';
+    }
+    return false;
+  }
+  const fullName = profile.full_name || user.user_metadata?.full_name || user.email.split('@')[0];
 
   operatorSession.isAuthorized = true;
   operatorSession.user = user;
@@ -834,12 +836,10 @@ async function applyAuthenticatedUser(user) {
   operatorSession.fullName = fullName;
   operatorSession.role = role;
 
-  sessionStorage.setItem('sdas_operator_auth', 'true');
-  sessionStorage.setItem('sdas_operator_name', fullName);
-
   updateOperatorUiState();
   closeAuthModal();
   loadEmergencyContacts(); // reload with the operator's permissions
+  return true;
 }
 
 function applyLoggedOutState() {
@@ -961,18 +961,15 @@ async function handleSupabaseSignIn(email, password) {
       // Check for email confirmation requirement
       if (error.message && error.message.toLowerCase().includes('email not confirmed')) {
         if (errBox) {
-          errBox.innerHTML = `⚠️ <b>Email Confirmation Pending!</b><br>Supabase has sent a confirmation link to <code>${escapeHtml(email)}</code>.<br><small>Confirm the email, or use the Master Emergency PIN below for bench testing.</small>`;
+          errBox.innerHTML = `⚠️ <b>Email Confirmation Pending!</b><br>Supabase has sent a confirmation link to <code>${escapeHtml(email)}</code>.<br><small>Confirm the email, then sign in again.</small>`;
           errBox.style.display = 'block';
         }
-        const pinRow = document.getElementById('pin-fallback-row');
-        if (pinRow) pinRow.style.display = 'block';
         return;
       }
       throw error;
     }
 
-    if (data?.user) {
-      await applyAuthenticatedUser(data.user);
+    if (data?.user && await applyAuthenticatedUser(data.user)) {
       showCommandFeedback(`✅ Successfully authenticated as ${operatorSession.fullName} via Supabase Auth!`, 'success');
     }
   } catch (err) {
@@ -989,7 +986,7 @@ async function handleSupabaseSignIn(email, password) {
 }
 
 // Handle Register / Add New Operator
-async function handleSupabaseSignUp(fullName, email, password, role) {
+async function handleSupabaseSignUp(fullName, email, password) {
   const errBox = document.getElementById('signup-error');
   const okBox = document.getElementById('signup-success');
   const submitBtn = document.getElementById('btn-submit-signup');
@@ -1025,8 +1022,7 @@ async function handleSupabaseSignUp(fullName, email, password, role) {
       password: password,
       options: {
         data: {
-          full_name: fullName.trim(),
-          role: role || 'OPERATOR'
+          full_name: fullName.trim()
         }
       }
     });
@@ -1034,29 +1030,18 @@ async function handleSupabaseSignUp(fullName, email, password, role) {
     if (error) throw error;
 
     if (data?.user) {
-      // Attempt upserting to public.profiles table
-      try {
-        await supabaseClient.from('profiles').upsert({
-          user_id: data.user.id,
-          email: data.user.email,
-          full_name: fullName.trim(),
-          role: role || 'OPERATOR'
-        });
-      } catch (e) {}
+      // The database creates the profile as PENDING (rls_hardening.sql). An administrator
+      // must change the role to OPERATOR before this account can control the dam.
+      if (data.session) {
+        try { await supabaseClient.auth.signOut(); } catch (e) {}
+      }
 
       if (okBox) {
-        okBox.innerHTML = `✅ <b>Operator Account Provisioned!</b><br>User <b>${escapeHtml(fullName)}</b> (<small>${escapeHtml(email)}</small>) registered in Supabase with role [<b>${escapeHtml(role)}</b>].<br><small>User can now log in to command actuators.</small>`;
+        okBox.innerHTML = `✅ <b>Account created</b> for <b>${escapeHtml(fullName)}</b> (<small>${escapeHtml(email)}</small>).<br><small>An administrator must approve it as an operator before it can sign in to the console.</small>`;
         okBox.style.display = 'block';
       }
 
-      showCommandFeedback(`✅ Provisioned new operator '${fullName}' in Supabase Auth & Profiles!`, 'success');
-
-      // If user session returned immediately, sign in directly
-      if (data.session?.user) {
-        setTimeout(async () => {
-          await applyAuthenticatedUser(data.session.user);
-        }, 1200);
-      }
+      showCommandFeedback(`✅ Account request created for '${fullName}'. Waiting for administrator approval.`, 'success');
     }
   } catch (err) {
     if (errBox) {
@@ -1068,26 +1053,6 @@ async function handleSupabaseSignUp(fullName, email, password, role) {
       submitBtn.disabled = false;
       submitBtn.textContent = '➕ Register Operator in Supabase';
     }
-  }
-}
-
-// Master Emergency PIN Fallback
-function handleMasterPinUnlock(enteredPin) {
-  if (enteredPin === MASTER_PIN) {
-    operatorSession.isAuthorized = true;
-    operatorSession.id = '00000000-0000-0000-0000-000000000001';
-    operatorSession.email = 'adrian.chief@dam.gov.lk';
-    operatorSession.fullName = 'Eng. Adrian (Chief Dam Controller)';
-    operatorSession.role = 'ADMIN';
-
-    sessionStorage.setItem('sdas_operator_auth', 'true');
-    sessionStorage.setItem('sdas_operator_name', operatorSession.fullName);
-
-    updateOperatorUiState();
-    closeAuthModal();
-    showCommandFeedback('⚡ Master Emergency Access Granted (bench PIN). Actuators and broadcast enabled.', 'success');
-  } else {
-    alert('⚠️ Invalid Master Emergency PIN!');
   }
 }
 
@@ -1169,7 +1134,7 @@ async function dispatchGateCommand(cmdType, targetPct = 0, extraParams = {}) {
         operator_email: operatorSession.email,
         operator_role: operatorSession.role,
         target_percent: clampedPct,
-        issued_via: operatorSession.user ? 'SDAS Web Console (Supabase Authenticated)' : 'SDAS Web Console (Master PIN)',
+        issued_via: 'SDAS Web Console (Supabase Authenticated)',
         timestamp: new Date().toISOString(),
         ...extraParams
       },
@@ -1718,10 +1683,6 @@ window.addEventListener('DOMContentLoaded', () => {
   const btnQuickFill = document.getElementById('btn-quick-fill-test');
   const btnTogglePass = document.getElementById('btn-toggle-signin-pass');
 
-  const btnShowPinFallback = document.getElementById('btn-show-pin-fallback');
-  const pinFallbackRow = document.getElementById('pin-fallback-row');
-  const btnSubmitPinFallback = document.getElementById('btn-submit-pin-fallback');
-  const fallbackPinInput = document.getElementById('fallback-pin-input');
 
   // Toggle Auth: Sign Out if authorized, or Open Sign In modal
   if (btnToggleAuth) {
@@ -1790,34 +1751,14 @@ window.addEventListener('DOMContentLoaded', () => {
       const nameInput = document.getElementById('signup-name');
       const emailInput = document.getElementById('signup-email');
       const passInput = document.getElementById('signup-password');
-      const roleInput = document.getElementById('signup-role');
 
       if (nameInput && emailInput && passInput) {
         handleSupabaseSignUp(
           nameInput.value,
           emailInput.value,
-          passInput.value,
-          roleInput ? roleInput.value : 'OPERATOR'
+          passInput.value
         );
       }
-    });
-  }
-
-  // Show Master PIN Fallback row
-  if (btnShowPinFallback && pinFallbackRow) {
-    btnShowPinFallback.addEventListener('click', () => {
-      pinFallbackRow.style.display = pinFallbackRow.style.display === 'none' ? 'block' : 'none';
-      if (fallbackPinInput) fallbackPinInput.focus();
-    });
-  }
-
-  // Submit Master PIN Fallback
-  if (btnSubmitPinFallback && fallbackPinInput) {
-    btnSubmitPinFallback.addEventListener('click', () => {
-      handleMasterPinUnlock(fallbackPinInput.value.trim());
-    });
-    fallbackPinInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleMasterPinUnlock(fallbackPinInput.value.trim());
     });
   }
 

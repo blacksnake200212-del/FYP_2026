@@ -229,3 +229,91 @@ gauge; dark + gear = operator, blue + bell = public). The old icons had cut-off 
 - Optional: deploy the push Edge Function (`database/README.md`, section 5).
 - Rebuild both APKs, then take real screenshots from the phones.
 - ~~Delete the unused ML files and the empty root `app.json`~~: done (24 Nov 2026). The old ML code is still in git history (commit `c273fdd` and earlier).
+
+## Fourth round (29 Nov 2026): SDAS rebrand, app fixes and new features
+
+**Rebrand (both apps).** Public app is now called "SDAS", operator app "SDAS Ops", with a new icon
+(dam porthole inside the 4-stage ring), an animated launch screen, animated tab bar, card
+entrances, pulsing live dots and a gauge that counts up and pulses at higher stages. Package names
+and Expo project IDs did not change, so new builds install as updates.
+
+**Problems fixed**
+1. *Chat was called "AI Chat" but is rule-based.* Renamed "SDAS Safety Assistant"; its first message
+   says it answers from live data with fixed rules (not AI). The fixed "09:12 AM" time is now the real time.
+2. *Report Flood said "GPS + Photo" but had neither.* Now uses real GPS (expo-location: accuracy,
+   distance to the dam, place name) and a real photo from camera or gallery (expo-image-picker),
+   uploaded to the Supabase Storage bucket `flood-photos` (`database/storage_flood_photos.sql`).
+   Operator report details no longer fill missing values with 2.4 km / Kantalai coordinates, and
+   have an "Open in Maps" link.
+3. *Operator "Alerts & SMS" screen could not be opened.* Added to Settings. Its wording now matches
+   the firmware: the ESP32 sends its one built-in pre-warning SMS to every contact; the chosen stage
+   and message go to the public app alert and the log, the group is saved in the log only.
+
+**New features**
+4. *Stay Safe screen (public).* What to do at the current stage, one-tap calls (117, 119, 1990, 110),
+   safe places with walking directions (list in `public_app/src/safetyInfo.js`, empty until the team
+   adds the real evacuation centres), emergency-bag checklist, "before you leave home".
+5. *Water level history chart (both apps).* Last 6 h or 24 h from `readings`, with the 60/80/85 % stage
+   lines, low/high/now, refreshes every minute (`src/LevelChart.js`).
+6. *Full-screen DANGER alert (public).* Opens when LIVE data enters DANGER, vibrates until "I am safe",
+   buttons for Call 117 and Stay Safe. Opens again only after the dam leaves DANGER and returns.
+7. *Dark mode (public).* More menu -> Theme: Light / Dark / Auto (follows the phone). Saved on the phone.
+   All public screens switch together (`src/theme.js`).
+8. *Offline (public).* The last live reading is saved on the phone. With no internet the home screen
+   says "No internet: showing last known status" with the level, stage, time and how long ago, plus
+   "Try again". If the dam stops sending, it says "Dam not sending data".
+
+**Before building the public app:** run `npx expo install expo-location expo-image-picker` in
+`mobile_apps/public_app` (adds the two packages to package.json and the lock file), and run
+`database/storage_flood_photos.sql` in Supabase for photo upload.
+
+## Fifth round (29 Nov 2026): screen sizes, full-screen launch, layout bugs
+
+**How it was checked.** Both apps were run in a browser test bench (the real app code with a
+small React Native stand-in and sample data) at 320×568, 360×640, 360×800, 393×873, 412×915 and
+768×1024, with a simulated Android status bar and gesture bar. A script opened 22 screens per size
+and looked for text off the screen, text cut by its card, text on top of other text, and text under
+the status or gesture bar: **132 checks, 0 problems** after the fixes (many before).
+
+| # | Where | Bug | Fix |
+|---|---|---|---|
+| 1 | All screens, both apps | Android draws apps edge-to-edge (SDK 57); React Native's `SafeAreaView` does nothing on Android, so headers sat under the status bar and the bottom tabs under the gesture bar | `react-native-safe-area-context` (`SafeAreaProvider` + `SafeAreaView`); operator sub-screens use a plain View so the padding is not doubled |
+| 2 | Launch screen | Not full screen; fixed 230 px logo | Status bar hidden, colour runs behind the bars; logo and letters sized from the screen |
+| 3 | Water gauge (both apps) | Fixed 230/210 px and fixed text: "2.16 m (216 cm)" spilled out of the ring on small phones | Gauge and its text sized from the screen width/height |
+| 4 | Tablets | Everything stretched across the screen | App shown as a centred 640 dp column |
+| 5 | Public, More menu | Long items ran off the screen on 320 dp phones | Text wraps |
+| 6 | Public, Welcome and DANGER screens | Bottom buttons hidden on short phones | They scroll; DANGER stays inside the safe area |
+| 7 | Public, Notifications | Long report titles pushed the time off the screen | Title wraps |
+| 8 | Public, Weather | DHT22 title ran under the "SENSOR LIVE" badge | Title wraps |
+| 9 | Ops, Dashboard | "Pre-Warning" and "GPIO 4 LIVE" badges pushed off the screen | Titles wrap |
+| 10 | Ops, Settings | Long row text ran under the › arrow | Text wraps |
+| 11 | Ops, Contacts | Header, section titles and "+ Add Contact Manually" off the screen | Wrap; button now "+ Add Contact" |
+| 12 | Ops, Flood Reports | Header text off the screen on small phones | Wraps |
+| 13 | Chat, community chat, login, report flood | On edge-to-edge Android the keyboard covers the text box | `KeyboardAvoidingView` with `padding` on Android too |
+| 14 | Public app | Some colours were wrapped twice by the theme helper | Cleaned |
+
+`build_apps.bat` now also installs `react-native-safe-area-context` in both apps.
+
+## Manual mode timeout (13 Dec 2026)
+
+Reverses the "holds until AUTO" decision above. `MANUAL_WATCHDOG_TIMEOUT_SEC` = 600: MANUAL returns
+to AUTO by itself after 10 minutes. This covers every way into MANUAL: app/SMS commands, serial commands,
+the physical OPEN / CLOSE buttons, and MANUAL restored from NVS after a reboot. Each new manual command
+restarts the 10 minutes. The expiry check is now wrap-safe (`millis()` rolls over after ~49.7 days). The Wokwi
+sketch (`MANUAL_WATCHDOG_MS` = 600000) and the app/dashboard/README text match. Set the value to 0 to go
+back to holding until AUTO.
+
+## Database access rules (13 Dec 2026)
+
+From the full bug check (`.planning/quick/261213-ktc-.../REPORT.md`, items 1-8). `database/rls_hardening.sql`
+was rewritten:
+- New accounts are `PENDING`; only an admin promotes them to `OPERATOR` / `ADMIN`. The role typed into
+  the sign-up form is ignored. Operator rules now check the role (`is_operator()`), not just "signed in".
+- Readings, alerts and command-status changes from the anon key are accepted only with the node's
+  `x-device-key` header (`is_device()`, same key as `get_sms_recipients`). Firmware sends the header.
+- Compatibility views use `security_invoker`, so they no longer bypass RLS.
+- `app_config` and dam limits are admin-only; flood reports from the public are always `PENDING`;
+  public chat messages are always `CITIZEN`.
+- Operator app and web dashboard refuse access when the profile is missing, pending or fails to load.
+- Web dashboard Master PIN removed.
+Rollout order is in `database/README.md` section 2 (flash firmware and register the device key first).

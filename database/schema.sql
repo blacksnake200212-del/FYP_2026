@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS public.commands (
     schema_version INT DEFAULT 1 NOT NULL,
     type VARCHAR(30) NOT NULL CHECK (type IN ('OPEN_20', 'OPEN_50', 'CLOSE', 'ESTOP', 'AUTO', 'PREWARN_SMS')),
     params JSONB DEFAULT '{}'::jsonb,
-    issued_by UUID REFERENCES auth.users(id),
+    issued_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     status VARCHAR(20) DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACKNOWLEDGED', 'EXECUTED', 'EXPIRED', 'REJECTED')),
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
@@ -159,7 +159,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     email VARCHAR(255) NOT NULL,
     full_name VARCHAR(120),
-    role VARCHAR(30) DEFAULT 'OPERATOR' CHECK (role IN ('OPERATOR', 'ADMIN')),
+    role VARCHAR(30) DEFAULT 'PENDING' CHECK (role IN ('PENDING', 'OPERATOR', 'ADMIN')),  -- PENDING until an admin approves (rls_hardening.sql)
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.audit_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID REFERENCES auth.users(id),
+    user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     action VARCHAR(100) NOT NULL,
     payload JSONB NOT NULL,
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
@@ -226,7 +226,7 @@ CREATE TABLE IF NOT EXISTS public.flood_reports (
     photo_url TEXT,
     water_depth_est VARCHAR(50),
     status VARCHAR(20) DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'VERIFIED', 'REJECTED', 'RESOLVED')),
-    verified_by UUID REFERENCES auth.users(id),
+    verified_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
     verified_at TIMESTAMPTZ,
     radius_km NUMERIC(5, 2) DEFAULT 5.0,
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
@@ -818,3 +818,29 @@ CREATE TRIGGER trg_reading_alert_transition
     AFTER INSERT ON public.readings
     FOR EACH ROW
     EXECUTE FUNCTION public.handle_reading_alert_transition();
+
+-- ============================================================================
+-- 23. USERS CAN BE DELETED (history rows keep, user link cleared)
+-- ============================================================================
+DO $$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN
+    SELECT tc.table_name, tc.constraint_name
+    FROM information_schema.table_constraints tc
+    JOIN information_schema.key_column_usage kcu
+      ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
+    WHERE tc.table_schema = 'public'
+      AND tc.constraint_type = 'FOREIGN KEY'
+      AND (tc.table_name, kcu.column_name) IN (('commands', 'issued_by'), ('audit_log', 'user_id'), ('flood_reports', 'verified_by'))
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT %I', r.table_name, r.constraint_name);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.commands
+  ADD CONSTRAINT commands_issued_by_fkey FOREIGN KEY (issued_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE public.audit_log
+  ADD CONSTRAINT audit_log_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE public.flood_reports
+  ADD CONSTRAINT flood_reports_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES auth.users(id) ON DELETE SET NULL;

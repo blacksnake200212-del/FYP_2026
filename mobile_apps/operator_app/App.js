@@ -3,11 +3,9 @@ import {
   StyleSheet,
   Text,
   View,
-  SafeAreaView,
-  StatusBar,
-  TouchableOpacity,
-  ActivityIndicator
+  StatusBar
 } from 'react-native';
+import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import {
   DashboardGaugeIcon,
@@ -18,6 +16,9 @@ import {
 import { supabase } from './src/supabaseClient';
 import UpdateBanner from './src/UpdateBanner';
 import { checkAppVersion, APP_VERSION } from './src/updateService';
+import AnimatedSplash from './src/brand/AnimatedSplash';
+import { FadeInView, TabItem } from './src/brand/motion';
+import { MAX_CONTENT_WIDTH } from './src/brand/responsive';
 
 // Screens
 import LoginScreen from './src/components/LoginScreen';
@@ -28,13 +29,28 @@ import HistoryInsightsScreen from './src/components/HistoryInsightsScreen';
 import WeatherForecastScreen from './src/components/WeatherForecastScreen';
 import ContactsScreen from './src/components/ContactsScreen';
 import SettingsScreen from './src/components/SettingsScreen';
+import AlertsSMSScreen from './src/components/AlertsSMSScreen';
 
 export default function OperatorApp() {
+  return (
+    <SafeAreaProvider>
+      {/* On tablets the console is a centred column; on phones it fills the screen */}
+      <View style={{ flex: 1, backgroundColor: '#020617' }}>
+        <View style={{ flex: 1, width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' }}>
+          <OperatorAppMain />
+        </View>
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
+function OperatorAppMain() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [activeTab, setActiveTab] = useState('DASHBOARD'); // 'DASHBOARD', 'GATE_CONTROL', 'FLOOD_REPORTS', 'HISTORY', 'WEATHER', 'CONTACTS', 'SETTINGS'
   const [updateInfo, setUpdateInfo] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [splashDone, setSplashDone] = useState(false);
 
   // Check version and active Supabase session on launch
   useEffect(() => {
@@ -44,13 +60,14 @@ export default function OperatorApp() {
 
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.user) {
-          const { data: profile } = await supabase
+          // Only OPERATOR / ADMIN get the console; no profile or a failed lookup means no access.
+          const { data: profile, error: profileError } = await supabase
             .from('profiles')
             .select('role, full_name, email')
             .eq('user_id', session.user.id)
-            .single();
+            .maybeSingle();
 
-          const role = profile?.role || 'OPERATOR';
+          const role = profileError ? null : profile?.role;
           const fullName = profile?.full_name || session.user.email.split('@')[0];
 
           if (role === 'OPERATOR' || role === 'ADMIN') {
@@ -85,13 +102,9 @@ export default function OperatorApp() {
     setActiveTab('DASHBOARD');
   };
 
-  if (isInitializing) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#00F0FF" />
-        <Text style={styles.loadingText}>Initializing SDAS Operator Console...</Text>
-      </View>
-    );
+  // Animated SDAS launch screen: plays its intro, then waits until the session check is done.
+  if (!splashDone) {
+    return <AnimatedSplash variant="operator" ready={!isInitializing} onFinish={() => setSplashDone(true)} />;
   }
 
   // If not logged in, render the secure Login Screen
@@ -103,7 +116,9 @@ export default function OperatorApp() {
           updateInfo={updateInfo}
           onCheckUpdate={() => checkAppVersion('operator_app', APP_VERSION).then(setUpdateInfo)}
         />
-        <LoginScreen onLoginSuccess={handleLoginSuccess} />
+        <FadeInView style={{ flex: 1 }} from={24}>
+          <LoginScreen onLoginSuccess={handleLoginSuccess} />
+        </FadeInView>
       </SafeAreaView>
     );
   }
@@ -129,7 +144,8 @@ export default function OperatorApp() {
       />
 
       {/* Tab Screen Content */}
-      <View style={styles.mainContent}>
+      {/* key={activeTab}: each tab switch remounts this view, so the new screen fades and slides in */}
+      <FadeInView key={activeTab} style={styles.mainContent} from={14} duration={320}>
         {activeTab === 'DASHBOARD' && (
           <DashboardScreen operatorUser={currentUser} />
         )}
@@ -158,6 +174,12 @@ export default function OperatorApp() {
             onBack={() => setActiveTab('SETTINGS')}
           />
         )}
+        {activeTab === 'ALERTS_SMS' && (
+          <AlertsSMSScreen
+            operatorUser={currentUser}
+            onBack={() => setActiveTab('SETTINGS')}
+          />
+        )}
         {activeTab === 'SETTINGS' && (
           <SettingsScreen
             operatorUser={currentUser}
@@ -166,55 +188,49 @@ export default function OperatorApp() {
             onNavigateToHistory={() => setActiveTab('HISTORY')}
             onNavigateToWeather={() => setActiveTab('WEATHER')}
             onNavigateToContacts={() => setActiveTab('CONTACTS')}
+            onNavigateToAlertsSms={() => setActiveTab('ALERTS_SMS')}
           />
         )}
-      </View>
+      </FadeInView>
 
-      {/* Bottom Navigation Bar (Matching Operator App Design Mockup) */}
+      {/* Bottom Navigation Bar (animated: icon springs up, pill fades in) */}
       <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={[styles.navTab, bottomActive === 'DASHBOARD' && styles.navTabActive]}
+        <TabItem
+          active={bottomActive === 'DASHBOARD'}
           onPress={() => setActiveTab('DASHBOARD')}
-          activeOpacity={0.7}
-        >
-          <DashboardGaugeIcon size={22} color={bottomActive === 'DASHBOARD' ? '#00F0FF' : '#64748B'} />
-          <Text style={[styles.tabLabel, bottomActive === 'DASHBOARD' && styles.tabLabelActive]}>
-            Dashboard
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, bottomActive === 'GATE_CONTROL' && styles.navTabActive]}
+          label="Dashboard"
+          activeColor="#00F0FF"
+          inactiveColor="#64748B"
+          pillColor="rgba(0, 240, 255, 0.12)"
+          renderIcon={(c) => <DashboardGaugeIcon size={22} color={c} />}
+        />
+        <TabItem
+          active={bottomActive === 'GATE_CONTROL'}
           onPress={() => setActiveTab('GATE_CONTROL')}
-          activeOpacity={0.7}
-        >
-          <SluiceGateIcon size={22} color={bottomActive === 'GATE_CONTROL' ? '#00F0FF' : '#64748B'} />
-          <Text style={[styles.tabLabel, bottomActive === 'GATE_CONTROL' && styles.tabLabelActive]}>
-            Control
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, bottomActive === 'FLOOD_REPORTS' && styles.navTabActive]}
+          label="Control"
+          activeColor="#00F0FF"
+          inactiveColor="#64748B"
+          pillColor="rgba(0, 240, 255, 0.12)"
+          renderIcon={(c) => <SluiceGateIcon size={22} color={c} />}
+        />
+        <TabItem
+          active={bottomActive === 'FLOOD_REPORTS'}
           onPress={() => setActiveTab('FLOOD_REPORTS')}
-          activeOpacity={0.7}
-        >
-          <ClipboardReportIcon size={22} color={bottomActive === 'FLOOD_REPORTS' ? '#00F0FF' : '#64748B'} />
-          <Text style={[styles.tabLabel, bottomActive === 'FLOOD_REPORTS' && styles.tabLabelActive]}>
-            Reports
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, bottomActive === 'SETTINGS' && styles.navTabActive]}
+          label="Reports"
+          activeColor="#00F0FF"
+          inactiveColor="#64748B"
+          pillColor="rgba(0, 240, 255, 0.12)"
+          renderIcon={(c) => <ClipboardReportIcon size={22} color={c} />}
+        />
+        <TabItem
+          active={bottomActive === 'SETTINGS'}
           onPress={() => setActiveTab('SETTINGS')}
-          activeOpacity={0.7}
-        >
-          <GearSettingsIcon size={22} color={bottomActive === 'SETTINGS' ? '#00F0FF' : '#64748B'} />
-          <Text style={[styles.tabLabel, bottomActive === 'SETTINGS' && styles.tabLabelActive]}>
-            Settings
-          </Text>
-        </TouchableOpacity>
+          label="Settings"
+          activeColor="#00F0FF"
+          inactiveColor="#64748B"
+          pillColor="rgba(0, 240, 255, 0.12)"
+          renderIcon={(c) => <GearSettingsIcon size={22} color={c} />}
+        />
       </View>
     </SafeAreaView>
   );

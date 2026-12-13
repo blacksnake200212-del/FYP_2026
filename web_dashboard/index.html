@@ -343,11 +343,11 @@
                     </div>
                   </button>
 
-                  <button id="btn-cmd-manual" class="cmd-btn btn-manual" title="Operator manual override: holds the current gate position until you press AUTO. Danger alarms and SMS alerts still continue.">
+                  <button id="btn-cmd-manual" class="cmd-btn btn-manual" title="Operator manual override: holds the current gate position for 10 minutes, then returns to AUTO by itself (or press AUTO sooner). Danger alarms and SMS alerts still continue.">
                     <span class="btn-icon">🟡</span>
                     <div class="btn-text">
                       <strong>MANUAL MODE</strong>
-                      <small>Holds position until AUTO</small>
+                      <small>Holds 10 min, then AUTO</small>
                     </div>
                   </button>
                 </div>
@@ -355,7 +355,7 @@
 
               <!-- Manual Positioning Actions -->
               <div class="gate-actions-grid">
-                <button id="btn-cmd-close" class="cmd-btn btn-close" title="Fully lower and close the sluice gate (Manual Mode, holds until AUTO)">
+                <button id="btn-cmd-close" class="cmd-btn btn-close" title="Fully lower and close the sluice gate (Manual Mode, returns to AUTO after 10 min)">
                   <span class="btn-icon">⚪</span>
                   <div class="btn-text">
                     <strong>MANUAL CLOSE (0%)</strong>
@@ -363,7 +363,7 @@
                   </div>
                 </button>
 
-                <button id="btn-cmd-open20" class="cmd-btn btn-open20" title="Open gate to 20% Clear Area relief (Manual Mode, holds until AUTO)">
+                <button id="btn-cmd-open20" class="cmd-btn btn-open20" title="Open gate to 20% Clear Area relief (Manual Mode, returns to AUTO after 10 min)">
                   <span class="btn-icon">🟡</span>
                   <div class="btn-text">
                     <strong>MANUAL OPEN 20%</strong>
@@ -371,7 +371,7 @@
                   </div>
                 </button>
 
-                <button id="btn-cmd-open50" class="cmd-btn btn-open50" title="Open gate to 50% Maximum Safe travel (Manual Mode, holds until AUTO)">
+                <button id="btn-cmd-open50" class="cmd-btn btn-open50" title="Open gate to 50% Maximum Safe travel (Manual Mode, returns to AUTO after 10 min)">
                   <span class="btn-icon">🔴</span>
                   <div class="btn-text">
                     <strong>MANUAL OPEN 50%</strong>
@@ -695,26 +695,12 @@
             </div>
           </form>
 
-          <!-- Master PIN Fallback Option for Field Emergency / Pending Email Confirmation -->
-          <div class="field-fallback-box">
-            <span style="font-size: 11px; color: var(--text-muted);">Emergency Field Master Override?</span>
-            <button type="button" id="btn-show-pin-fallback" class="btn-text-link">Unlock with Master PIN</button>
-          </div>
-          <div id="pin-fallback-row" style="display: none; margin-top: 10px;">
-            <div class="form-group-modal">
-              <label for="fallback-pin-input">Master Emergency Key:</label>
-              <div style="display: flex; gap: 8px;">
-                <input type="password" id="fallback-pin-input" class="modal-input" maxlength="8" placeholder="Enter master PIN">
-                <button type="button" id="btn-submit-pin-fallback" class="btn-secondary" style="white-space: nowrap;">Unlock</button>
-              </div>
-            </div>
-          </div>
         </div>
 
         <!-- 2. REGISTER NEW OPERATOR TAB CONTENT -->
         <div id="tab-content-signup" class="auth-tab-content" style="display: none;">
           <p class="modal-desc">
-            Provision a new authorized dam operator account in Supabase. New accounts are stored securely in Supabase Auth & Profiles.
+            Request an operator account. New accounts start as PENDING and cannot control the dam until an administrator approves them in Supabase.
           </p>
 
           <form id="form-operator-signup" onsubmit="return false;">
@@ -733,13 +719,6 @@
               <input type="password" id="signup-password" class="modal-input" placeholder="••••••••" minlength="6" required autocomplete="new-password">
             </div>
 
-            <div class="form-group-modal">
-              <label for="signup-role">Operator Role / Authority Level:</label>
-              <select id="signup-role" class="modal-input">
-                <option value="OPERATOR">OPERATOR (Dam Controller / Gate Operator)</option>
-                <option value="ADMIN">ADMIN (Chief Irrigation Engineer / DMC Officer)</option>
-              </select>
-            </div>
 
             <div id="signup-error" class="modal-error" style="display: none;"></div>
             <div id="signup-success" class="modal-success" style="display: none;"></div>
