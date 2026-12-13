@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -8,31 +8,91 @@ import {
   ScrollView,
   Image,
   ActivityIndicator,
-  Alert
+  Alert,
+  KeyboardAvoidingView
 } from 'react-native';
-import Svg, { Rect, Circle, Path } from 'react-native-svg';
+import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from './supabaseClient';
+import { DAM_COORDINATES, calculateDistanceKm } from './locationService';
+import { useThemed } from './theme';
+import { PressableScale } from './brand/motion';
 
-export default function ReportFloodScreen({ t, userLocation, onReportSubmitted, onBack }) {
+const PHOTO_BUCKET = 'flood-photos'; // Supabase Storage bucket (database/storage_flood_photos.sql)
+
+export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
+  const { styles, c } = useThemed(lightStyles);
   const [description, setDescription] = useState('');
-  const [photoUrl, setPhotoUrl] = useState(null);
-  // FIX: the location was a fake toggle between two fixed place names. The citizen now types
-  // where the flooding is (this app has no GPS permission yet), pre-filled from userLocation if given.
-  const [locationName, setLocationName] = useState(userLocation?.city ? `${userLocation.city}, ${userLocation.district || 'Trincomalee'}` : '');
-  const [isEditingLocation, setIsEditingLocation] = useState(!userLocation?.city);
+  const [locationName, setLocationName] = useState('');
+  const [gps, setGps] = useState(null); // { latitude, longitude, accuracy, distanceKm }
+  const [gpsState, setGpsState] = useState('idle'); // idle | finding | ok | denied | failed
+  const [photo, setPhoto] = useState(null); // { uri, mimeType }
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isPhotoSelected, setIsPhotoSelected] = useState(false);
 
-  // Sample photo toggle for demonstration
-  const handleTogglePhoto = () => {
-    // FIX: this attached a STOCK internet photo of a different flood to the citizen's report,
-    // which operators would treat as evidence. There is no camera/photo picker in this app yet
-    // (expo-image-picker is not installed), so no photo is attached.
-    if (!isPhotoSelected) {
-      Alert.alert('Photo Upload Not Available', 'Photo upload is not available in this version. Please describe the situation in the text box.');
-    } else {
-      setIsPhotoSelected(false);
-      setPhotoUrl(null);
+  // Real GPS (expo-location). Asked once when the screen opens; the citizen can retry.
+  const findMyLocation = async () => {
+    setGpsState('finding');
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setGpsState('denied');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { latitude, longitude, accuracy } = pos.coords;
+      const distanceKm = calculateDistanceKm(latitude, longitude, DAM_COORDINATES.latitude, DAM_COORDINATES.longitude);
+      setGps({ latitude, longitude, accuracy, distanceKm });
+      setGpsState('ok');
+      // Pre-fill a readable place name (works offline on most phones); the citizen can edit it.
+      try {
+        const [place] = await Location.reverseGeocodeAsync({ latitude, longitude });
+        const name = [place?.street || place?.name, place?.city || place?.subregion || place?.district].filter(Boolean).join(', ');
+        if (name) setLocationName((prev) => prev || name);
+      } catch (e) {
+        // place name is optional
+      }
+    } catch (err) {
+      setGpsState('failed');
+    }
+  };
+
+  useEffect(() => { findMyLocation(); }, []);
+
+  // Real photo (expo-image-picker): camera or gallery
+  const pickPhoto = async (fromCamera) => {
+    try {
+      const perm = fromCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission needed', fromCamera ? 'Allow camera access to take a photo.' : 'Allow photo access to choose a photo.');
+        return;
+      }
+      const options = { mediaTypes: ['images'], quality: 0.5, allowsEditing: false };
+      const res = fromCamera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      if (!res.canceled && res.assets?.[0]) {
+        setPhoto({ uri: res.assets[0].uri, mimeType: res.assets[0].mimeType || 'image/jpeg' });
+      }
+    } catch (err) {
+      Alert.alert('Photo error', 'Could not open the camera or gallery.');
+    }
+  };
+
+  // Upload to Supabase Storage; returns the public URL, or null if it failed.
+  const uploadPhoto = async () => {
+    if (!photo) return null;
+    try {
+      const file = await fetch(photo.uri);
+      const bytes = await file.arrayBuffer();
+      const ext = photo.mimeType.includes('png') ? 'png' : 'jpg';
+      const path = `reports/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: photo.mimeType, upsert: false });
+      if (error) throw error;
+      return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+    } catch (err) {
+      console.warn('Photo upload failed:', err.message);
+      return null;
     }
   };
 
@@ -43,38 +103,35 @@ export default function ReportFloodScreen({ t, userLocation, onReportSubmitted, 
     }
     if (!locationName.trim()) {
       Alert.alert(t.location, 'Please type the village, road or landmark where you see the flooding.');
-      setIsEditingLocation(true);
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // Database requires coordinates; without GPS the dam location is used and the report
-      // says so, instead of looking like a real citizen location.
-      const hasGps = Boolean(userLocation?.latitude && userLocation?.longitude);
-      // Puttalam district (the old fallback pointed at Kantalai, Trincomalee)
-      const lat = hasGps ? userLocation.latitude : 8.0362;
-      const lon = hasGps ? userLocation.longitude : 79.8283;
-
-      const { data, error } = await supabase
+      const photoUrl = await uploadPhoto();
+      if (photo && !photoUrl) {
+        // keep going without the photo, but tell the citizen
+        Alert.alert('Photo not uploaded', 'Your report will be sent without the photo.');
+      }
+      const hasGps = Boolean(gps);
+      const { error } = await supabase
         .from('flood_reports')
         .insert([
           {
             dam_id: 'TABBOWA-01',
             reporter_name: 'Citizen (Public App)',
             location_name: hasGps ? locationName.trim() : `${locationName.trim()} (typed by citizen, no GPS)`,
-            latitude: lat,
-            longitude: lon,
-            distance_km: userLocation?.distanceKm ?? null,   // FIX: was always 2.4 km
+            // The table needs coordinates; without GPS the dam location is stored and the name says so.
+            latitude: hasGps ? gps.latitude : DAM_COORDINATES.latitude,
+            longitude: hasGps ? gps.longitude : DAM_COORDINATES.longitude,
+            distance_km: hasGps ? gps.distanceKm : null,
             description: description.trim(),
-            photo_url: null,          // FIX: no real photo upload exists (see above)
-            water_depth_est: null,    // FIX: was always "0.5 m" whatever the citizen saw
+            photo_url: photoUrl,
+            water_depth_est: null,
             status: 'PENDING'
           }
-        ])
-        .select();
+        ]);
 
-      // FIX: a failed insert still said "Report sent"; the operator never received it.
       if (error) {
         console.warn('Supabase Insert Report Error:', error.message);
         Alert.alert('Report NOT Sent', 'Your report could not be sent. Check your internet connection and try again. In an emergency call 117.');
@@ -83,11 +140,10 @@ export default function ReportFloodScreen({ t, userLocation, onReportSubmitted, 
 
       Alert.alert(
         '✓ ' + t.reportSuccess,
-        'Your report has been sent to the dam operations center. Nearby residents will be alerted once verified.',
+        'Your report has been sent to the dam operators. Nearby residents will be alerted once it is verified.',
         [{ text: 'OK', onPress: () => {
           setDescription('');
-          setIsPhotoSelected(false);
-          setPhotoUrl(null);
+          setPhoto(null);
           if (onReportSubmitted) onReportSubmitted();
         }}]
       );
@@ -99,9 +155,18 @@ export default function ReportFloodScreen({ t, userLocation, onReportSubmitted, 
     }
   };
 
+  const gpsText = {
+    idle: 'Location not found yet',
+    finding: 'Finding your location...',
+    ok: gps ? `GPS ±${Math.round(gps.accuracy || 0)} m  •  ${gps.distanceKm} km from Tabbowa Dam` : '',
+    denied: 'Location permission denied. Type the place below.',
+    failed: 'Could not get GPS. Type the place below.'
+  }[gpsState];
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header with Back Button */}
+    <SafeAreaView style={styles.container}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.headerRow}>
         {onBack && (
           <TouchableOpacity onPress={onBack} style={styles.backBtn}>
@@ -111,118 +176,81 @@ export default function ReportFloodScreen({ t, userLocation, onReportSubmitted, 
         <Text style={styles.headerTitle}>{t.reportFlood}</Text>
       </View>
 
-      {/* Map Preview Visual Card */}
-      <View style={styles.mapCard}>
-        <Svg width="100%" height="150" viewBox="0 0 320 150">
-          <Rect width="320" height="150" fill="#E2E8F0" rx="12" />
-          {/* River & Roads Mockup */}
-          <Path d="M0,80 Q90,50 160,85 T320,70" stroke="#93C5FD" strokeWidth="22" fill="none" />
-          <Path d="M40,0 L180,150" stroke="#CBD5E1" strokeWidth="8" fill="none" />
-          <Path d="M0,40 L320,120" stroke="#CBD5E1" strokeWidth="6" fill="none" />
-          <Path d="M120,0 L140,150" stroke="#E2E8F0" strokeWidth="4" fill="none" />
-          
-          {/* Outer Ripple */}
-          <Circle cx="160" cy="75" r="32" fill="#3B82F6" opacity="0.18" />
-          <Circle cx="160" cy="75" r="18" fill="#3B82F6" opacity="0.3" />
-          {/* Center Pin */}
-          <Circle cx="160" cy="75" r="9" fill="#EF4444" />
-          <Circle cx="160" cy="75" r="4" fill="#FFFFFF" />
-        </Svg>
-        <View style={styles.gpsBadge}>
-          <Text style={styles.gpsDot}>●</Text>
-          <Text style={styles.gpsText}>GPS Active</Text>
+      {/* GPS card (real location) */}
+      <View style={[styles.gpsCard, gpsState === 'ok' && styles.gpsCardOk]}>
+        <Text style={styles.gpsIcon}>{gpsState === 'ok' ? '📍' : gpsState === 'finding' ? '🛰️' : '⚠️'}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.gpsTitle}>{gpsState === 'ok' ? 'Your location is attached' : 'Your location'}</Text>
+          <Text style={styles.gpsSub}>{gpsText}</Text>
+          {gps && (
+            <Text style={styles.gpsCoords}>{gps.latitude.toFixed(5)}° N, {gps.longitude.toFixed(5)}° E</Text>
+          )}
         </View>
-      </View>
-
-      {/* Location Box */}
-      <View style={styles.locationBox}>
-        <View style={styles.locationLeft}>
-          <Text style={styles.locationPinIcon}>📍</Text>
-          <View style={styles.locationTexts}>
-            <Text style={styles.locationLabel}>{t.location}</Text>
-            {isEditingLocation ? (
-              <TextInput
-                style={[styles.locationVal, styles.locationInput]}
-                value={locationName}
-                onChangeText={setLocationName}
-                placeholder="Village, road or landmark"
-                placeholderTextColor="#94A3B8"
-                maxLength={120}
-                autoFocus={false}
-                returnKeyType="done"
-                onSubmitEditing={() => { if (locationName.trim()) setIsEditingLocation(false); }}
-              />
-            ) : (
-              <Text style={styles.locationVal}>{locationName}</Text>
-            )}
-          </View>
-        </View>
-        <TouchableOpacity
-          style={styles.changeBtn}
-          onPress={() => {
-            if (isEditingLocation && !locationName.trim()) return;
-            setIsEditingLocation(!isEditingLocation);
-          }}
-        >
-          <Text style={styles.changeBtnText}>{isEditingLocation ? 'OK' : t.changeLocation}</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Add Photo (Optional) Card */}
-      <Text style={styles.sectionLabel}>{t.addPhoto}</Text>
-      <TouchableOpacity
-        style={[styles.photoCard, isPhotoSelected && styles.photoCardSelected]}
-        onPress={handleTogglePhoto}
-        activeOpacity={0.8}
-      >
-        {isPhotoSelected ? (
-          <View style={styles.photoPreviewWrapper}>
-            <Image
-              source={{ uri: 'https://images.unsplash.com/photo-1547683905-f686c993aae5?w=500' }}
-              style={styles.photoPreview}
-            />
-            <View style={styles.photoOverlayBadge}>
-              <Text style={styles.photoOverlayText}>📷 Photo Attached (Tap to remove)</Text>
-            </View>
-          </View>
+        {gpsState === 'finding' ? (
+          <ActivityIndicator color={c('#2563EB')} />
         ) : (
-          <View style={styles.photoPlaceholder}>
-            <Text style={styles.cameraIcon}>📷</Text>
-            <Text style={styles.tapPhotoText}>{t.tapToAddPhoto}</Text>
-            <Text style={styles.photoHint}>Tap to simulate taking a flood photo</Text>
-          </View>
+          <TouchableOpacity style={styles.changeBtn} onPress={findMyLocation}>
+            <Text style={styles.changeBtnText}>{gpsState === 'ok' ? 'Refresh' : 'Try GPS'}</Text>
+          </TouchableOpacity>
         )}
-      </TouchableOpacity>
+      </View>
 
-      {/* Description Textarea */}
+      {/* Place name (always editable) */}
+      <Text style={styles.sectionLabel}>{t.location}</Text>
+      <TextInput
+        style={styles.singleInput}
+        value={locationName}
+        onChangeText={setLocationName}
+        placeholder="Village, road or landmark"
+        placeholderTextColor={c('#94A3B8')}
+        maxLength={120}
+        returnKeyType="done"
+      />
+
+      {/* Photo (optional): camera or gallery */}
+      <Text style={styles.sectionLabel}>{t.addPhoto}</Text>
+      {photo ? (
+        <View style={styles.photoPreviewWrapper}>
+          <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
+          <TouchableOpacity style={styles.photoRemove} onPress={() => setPhoto(null)}>
+            <Text style={styles.photoRemoveText}>✕ Remove photo</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.photoButtons}>
+          <PressableScale containerStyle={{ flex: 1 }} style={styles.photoBtn} onPress={() => pickPhoto(true)}>
+            <Text style={styles.photoBtnIcon}>📷</Text>
+            <Text style={styles.photoBtnText}>Take photo</Text>
+          </PressableScale>
+          <PressableScale containerStyle={{ flex: 1 }} style={styles.photoBtn} onPress={() => pickPhoto(false)}>
+            <Text style={styles.photoBtnIcon}>🖼️</Text>
+            <Text style={styles.photoBtnText}>From gallery</Text>
+          </PressableScale>
+        </View>
+      )}
+
       <Text style={styles.sectionLabel}>{t.description}</Text>
       <TextInput
         style={styles.textInput}
         multiline
         numberOfLines={4}
         placeholder={t.descPlaceholder}
-        placeholderTextColor="#94A3B8"
+        placeholderTextColor={c('#94A3B8')}
         value={description}
         onChangeText={setDescription}
       />
 
-      {/* Submit Button */}
-      <TouchableOpacity
-        style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]}
-        onPress={handleSubmit}
-        disabled={isSubmitting}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <Text style={styles.submitBtnText}>{t.submitReport}</Text>
-        )}
-      </TouchableOpacity>
+      <PressableScale style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]} onPress={handleSubmit} disabled={isSubmitting}>
+        {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitBtnText}>{t.submitReport}</Text>}
+      </PressableScale>
+      <Text style={styles.footNote}>In an emergency call 117 (Disaster Management Centre).</Text>
     </ScrollView>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   content: { padding: 18, paddingBottom: 40 },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
@@ -230,84 +258,62 @@ const styles = StyleSheet.create({
   backArrow: { fontSize: 24, color: '#1E293B', fontWeight: '700' },
   headerTitle: { fontSize: 20, fontWeight: '800', color: '#0F172A' },
 
-  mapCard: {
-    borderRadius: 14,
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#F1F5F9',
-    marginBottom: 14
-  },
-  gpsBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
+  gpsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5
-  },
-  gpsDot: { color: '#10B981', fontSize: 10 },
-  gpsText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-
-  locationBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: '#FFFFFF',
-    padding: 14,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2
+    padding: 14,
+    marginBottom: 16
   },
-  locationLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  locationPinIcon: { fontSize: 22, marginRight: 10 },
-  locationTexts: { flex: 1 },
-  locationLabel: { fontSize: 11, color: '#64748B', fontWeight: '600' },
-  locationVal: { fontSize: 14, color: '#0F172A', fontWeight: '700', marginTop: 1 },
-  locationInput: { borderBottomWidth: 1, borderBottomColor: '#CBD5E1', paddingVertical: 2, paddingHorizontal: 0 },
-  changeBtn: { paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#EFF6FF', borderRadius: 8 },
+  gpsCardOk: { borderColor: '#BBF7D0', backgroundColor: '#F0FDF4' },
+  gpsIcon: { fontSize: 24, marginRight: 12 },
+  gpsTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  gpsSub: { fontSize: 12, color: '#475569', marginTop: 2 },
+  gpsCoords: { fontSize: 11, color: '#64748B', marginTop: 2 },
+  changeBtn: { paddingHorizontal: 12, paddingVertical: 7, backgroundColor: '#EFF6FF', borderRadius: 8, marginLeft: 8 },
   changeBtnText: { color: '#2563EB', fontSize: 12, fontWeight: '700' },
 
   sectionLabel: { fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 8 },
-  photoCard: {
-    borderWidth: 1.5,
+  singleInput: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
     borderColor: '#CBD5E1',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: '#0F172A',
+    marginBottom: 16
+  },
+
+  photoButtons: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  photoBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
     borderStyle: 'dashed',
+    borderColor: '#CBD5E1',
     borderRadius: 14,
     backgroundColor: '#FFFFFF',
-    minHeight: 120,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    overflow: 'hidden'
+    paddingVertical: 18
   },
-  photoCardSelected: { borderStyle: 'solid', borderColor: '#3B82F6' },
-  photoPlaceholder: { alignItems: 'center', padding: 20 },
-  cameraIcon: { fontSize: 32, marginBottom: 6 },
-  tapPhotoText: { color: '#1E293B', fontSize: 14, fontWeight: '700' },
-  photoHint: { color: '#94A3B8', fontSize: 11, marginTop: 4 },
-  photoPreviewWrapper: { width: '100%', height: 160, position: 'relative' },
+  photoBtnIcon: { fontSize: 26, marginBottom: 4 },
+  photoBtnText: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
+  photoPreviewWrapper: { width: '100%', height: 190, borderRadius: 14, overflow: 'hidden', marginBottom: 16 },
   photoPreview: { width: '100%', height: '100%' },
-  photoOverlayBadge: {
+  photoRemove: {
     position: 'absolute',
     bottom: 8,
     left: 8,
     backgroundColor: 'rgba(15, 23, 42, 0.8)',
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6
+    paddingVertical: 6,
+    borderRadius: 8
   },
-  photoOverlayText: { color: '#FFFFFF', fontSize: 11, fontWeight: '600' },
+  photoRemoveText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 
   textInput: {
     backgroundColor: '#FFFFFF',
@@ -327,11 +333,9 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     borderRadius: 12,
     alignItems: 'center',
-    shadowColor: '#2563EB',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
     elevation: 4
   },
   submitBtnDisabled: { opacity: 0.6 },
-  submitBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' }
+  submitBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  footNote: { fontSize: 12, color: '#64748B', textAlign: 'center', marginTop: 12 }
 });

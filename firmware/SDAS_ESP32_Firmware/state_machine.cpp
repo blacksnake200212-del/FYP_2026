@@ -58,6 +58,9 @@ void SDASStateMachine::begin() {
         // MANUAL holds until AUTO (MANUAL_WATCHDOG_TIMEOUT_SEC = 0), or reverts after that time.
         currentStatus.manualModeExpiryMs = (MANUAL_WATCHDOG_TIMEOUT_SEC > 0)
             ? millis() + (MANUAL_WATCHDOG_TIMEOUT_SEC * 1000UL) : 0;
+        if (MANUAL_WATCHDOG_TIMEOUT_SEC > 0 && currentStatus.manualModeExpiryMs == 0) {
+            currentStatus.manualModeExpiryMs = 1; // 0 means "no timeout"
+        }
         if (MANUAL_WATCHDOG_TIMEOUT_SEC > 0) {
             Serial.printf("[FSM] Restored MANUAL mode from NVS (Gate: %d%%). Auto-revert in %d s.\n",
                 savedGate, MANUAL_WATCHDOG_TIMEOUT_SEC);
@@ -169,7 +172,7 @@ void SDASStateMachine::checkPhysicalButtons(ActuatorManager* actuators) {
             btnCloseHoldStartMs = now;
         } else if (!btnCloseHandled && (now - btnCloseHoldStartMs >= 40)) {
             btnCloseHandled = true;
-            requestManualGatePercent(GATE_PCT_CLOSED, 0); // Indefinite manual lock
+            requestManualGatePercent(GATE_PCT_CLOSED, MANUAL_WATCHDOG_TIMEOUT_SEC);
             if (actuators != nullptr) {
                 actuators->setTargetGatePercent(GATE_PCT_CLOSED);
                 actuators->setBuzzerPattern(BUZZER_SHORT_BEEP);
@@ -189,7 +192,7 @@ void SDASStateMachine::checkPhysicalButtons(ActuatorManager* actuators) {
         } else if (!btnOpenHandled && (now - btnOpenHoldStartMs >= 40)) {
             btnOpenHandled = true;
             int targetPct = (currentStatus.targetGatePercent < GATE_PCT_CLEAR_AREA) ? GATE_PCT_CLEAR_AREA : GATE_PCT_DANGER;
-            requestManualGatePercent(targetPct, 0); // Indefinite manual lock
+            requestManualGatePercent(targetPct, MANUAL_WATCHDOG_TIMEOUT_SEC);
             if (actuators != nullptr) {
                 actuators->setTargetGatePercent(targetPct);
                 actuators->setBuzzerPattern(BUZZER_SHORT_BEEP);
@@ -229,11 +232,12 @@ void SDASStateMachine::requestManualGatePercent(int targetPercent, uint32_t dura
     // Hard clamp to safety limit (never exceed 50% max limit)
     currentStatus.targetGatePercent = constrain(targetPercent, 0, GATE_PCT_MAX_LIMIT);
     
-    // If durationSec == 0, manual mode is held indefinitely until operator explicitly commands AUTO!
+    // durationSec == 0 holds MANUAL until the operator commands AUTO; otherwise it times out.
     if (durationSec == 0) {
         currentStatus.manualModeExpiryMs = 0; // Indefinite manual hold
     } else {
         currentStatus.manualModeExpiryMs = millis() + (durationSec * 1000UL);
+        if (currentStatus.manualModeExpiryMs == 0) currentStatus.manualModeExpiryMs = 1; // 0 means "no timeout"
     }
     
     saveGateStateToNVS(currentStatus.targetGatePercent);
@@ -265,10 +269,11 @@ void SDASStateMachine::evaluate(const SensorData& sensorData, ActuatorManager& a
     checkPhysicalButtons(&actuators);
     
     // --- Step 1: Watchdog Auto-Revert for Manual Mode ---
-    // Only auto-revert if an explicit timed duration was set (> 0).
-    // If manualModeExpiryMs == 0, manual mode holds indefinitely as commanded by the operator!
+    // Reverts once the timed hold (MANUAL_WATCHDOG_TIMEOUT_SEC) has elapsed.
+    // manualModeExpiryMs == 0 means no timeout (only when MANUAL_WATCHDOG_TIMEOUT_SEC is 0).
     if (currentStatus.controlMode == MODE_MANUAL && currentStatus.manualModeExpiryMs > 0) {
-        if (now >= currentStatus.manualModeExpiryMs) {
+        // Signed difference so the check still works when millis() wraps (~49.7 days).
+        if ((long)(now - currentStatus.manualModeExpiryMs) >= 0) {
             Serial.println("[WATCHDOG] Manual timed override elapsed. Reverting to AUTO mode.");
             revertToAuto();
         }
@@ -314,7 +319,7 @@ void SDASStateMachine::evaluate(const SensorData& sensorData, ActuatorManager& a
     AlertState previousAlert = currentStatus.alertState;
     AlertState nextAlert = previousAlert;
     
-    // In MANUAL mode, respect operator lock indefinitely. If reservoir hits Critical Danger (>= 85%),
+    // In MANUAL mode, respect the operator lock until it times out. If reservoir hits Critical Danger (>= 85%),
     // escalate alert state so alarms/LED warn the dam facility, without hijacking the operator's mode lock!
     if (currentStatus.controlMode == MODE_MANUAL && level >= THRESH_DANGER_PCT) {
         nextAlert = STATE_DANGER;

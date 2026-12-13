@@ -4,9 +4,10 @@ import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
-  SafeAreaView
+  TouchableOpacity
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemed } from './theme';
 import {
   ArrowLeftIcon,
   WindIcon,
@@ -19,6 +20,7 @@ import {
 } from './Icons';
 
 export default function WeatherScreen({ onBack, weatherData, dhtData }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const weather = weatherData || {
     condition: 'Live Telemetry',
     tempC: null,
@@ -37,7 +39,7 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
       {/* Top Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-          <ArrowLeftIcon size={22} color="#0F172A" />
+          <ArrowLeftIcon size={22} color={tc('#0F172A')} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Weather</Text>
         <View style={{ width: 40 }} />
@@ -47,7 +49,7 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
         {/* Large Hero Weather Display */}
         <View style={styles.heroCard}>
           <View style={styles.heroIconWrapper}>
-            <WeatherCloudSunIcon size={84} color="#F59E0B" />
+            <WeatherCloudSunIcon size={84} color={tc('#F59E0B')} />
           </View>
           <Text style={styles.heroCondition}>{weather.condition}</Text>
           <Text style={styles.heroTemp}>{weather.tempC !== null && weather.tempC !== undefined ? `${weather.tempC}°C` : '--'}</Text>
@@ -60,12 +62,12 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
         <View style={styles.dhtCard}>
           <View style={styles.dhtHeader}>
             <View style={styles.dhtTitleRow}>
-              <ThermometerIcon size={20} color="#D97706" />
+              <ThermometerIcon size={20} color={tc('#D97706')} />
               <Text style={styles.dhtTitle}>DHT22 On-Site Microclimate Telemetry</Text>
             </View>
             <View style={styles.dhtLiveBadge}>
-              <View style={[styles.dhtDot, dht?.temperature === null && { backgroundColor: '#94A3B8' }]} />
-              <Text style={[styles.dhtLiveText, dht?.temperature === null && { color: '#94A3B8' }]}>
+              <View style={[styles.dhtDot, dht?.temperature === null && { backgroundColor: tc('#94A3B8', 'bg') }]} />
+              <Text style={[styles.dhtLiveText, dht?.temperature === null && { color: tc('#94A3B8') }]}>
                 {dht?.temperature !== null ? 'SENSOR LIVE' : 'NO SENSOR READING'}
               </Text>
             </View>
@@ -78,7 +80,7 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
           <View style={styles.dhtGrid}>
             <View style={styles.dhtItem}>
               <Text style={styles.dhtItemLabel}>Temperature</Text>
-              <Text style={[styles.dhtItemVal, { color: '#D97706' }]}>
+              <Text style={[styles.dhtItemVal, { color: tc('#D97706') }]}>
                 {dht?.temperature !== undefined && dht.temperature !== null ? `${dht.temperature}°C` : '--'}
               </Text>
               <Text style={styles.dhtItemSub}>DHT22 Calibrated</Text>
@@ -86,7 +88,7 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
             <View style={styles.dhtDivider} />
             <View style={styles.dhtItem}>
               <Text style={styles.dhtItemLabel}>Relative Humidity</Text>
-              <Text style={[styles.dhtItemVal, { color: '#0284C7' }]}>
+              <Text style={[styles.dhtItemVal, { color: tc('#0284C7') }]}>
                 {dht?.humidity !== undefined && dht.humidity !== null ? `${dht.humidity}%` : '--'}
               </Text>
               <Text style={styles.dhtItemSub}>Ambient Moisture</Text>
@@ -94,7 +96,7 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
             <View style={styles.dhtDivider} />
             <View style={styles.dhtItem}>
               <Text style={styles.dhtItemLabel}>Sound Velocity</Text>
-              <Text style={[styles.dhtItemVal, { color: '#059669' }]}>
+              <Text style={[styles.dhtItemVal, { color: tc('#059669') }]}>
                 {dht?.speedOfSound !== undefined && dht.speedOfSound !== null ? `${dht.speedOfSound} m/s` : '--'}
               </Text>
               <Text style={styles.dhtItemSub}>v = 331.4 + 0.606·T</Text>
@@ -107,8 +109,8 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
           {/* 1. Wind Speed */}
           <View style={styles.metricRow}>
             <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: '#E0F2FE' }]}>
-                <WindIcon size={20} color="#0284C7" />
+              <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
+                <WindIcon size={20} color={tc('#0284C7')} />
               </View>
               <Text style={styles.metricLabel}>Wind Speed</Text>
             </View>
@@ -119,8 +121,8 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
           {/* 2. Humidity */}
           <View style={styles.metricRow}>
             <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: '#E0F2FE' }]}>
-                <DropletIcon size={20} color="#0284C7" />
+              <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
+                <DropletIcon size={20} color={tc('#0284C7')} />
               </View>
               <Text style={styles.metricLabel}>Humidity</Text>
             </View>
@@ -131,8 +133,8 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
           {/* 3. Rain Chance */}
           <View style={styles.metricRow}>
             <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: '#E0F2FE' }]}>
-                <CloudRainIcon size={20} color="#0284C7" />
+              <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
+                <CloudRainIcon size={20} color={tc('#0284C7')} />
               </View>
               <Text style={styles.metricLabel}>Rain Chance</Text>
             </View>
@@ -143,8 +145,8 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
           {/* 4. Sunrise */}
           <View style={styles.metricRow}>
             <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: '#FEF3C7' }]}>
-                <SunriseIcon size={20} color="#D97706" />
+              <View style={[styles.iconCircle, { backgroundColor: tc('#FEF3C7', 'bg') }]}>
+                <SunriseIcon size={20} color={tc('#D97706')} />
               </View>
               <Text style={styles.metricLabel}>Sunrise</Text>
             </View>
@@ -155,8 +157,8 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
           {/* 5. Sunset */}
           <View style={styles.metricRow}>
             <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: '#FFEDD5' }]}>
-                <SunsetIcon size={20} color="#EA580C" />
+              <View style={[styles.iconCircle, { backgroundColor: tc('#FFEDD5', 'bg') }]}>
+                <SunsetIcon size={20} color={tc('#EA580C')} />
               </View>
               <Text style={styles.metricLabel}>Sunset</Text>
             </View>
@@ -192,7 +194,7 @@ export default function WeatherScreen({ onBack, weatherData, dhtData }) {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'
@@ -354,9 +356,12 @@ const styles = StyleSheet.create({
   dhtTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8
   },
   dhtTitle: {
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '800',
     color: '#0F172A',

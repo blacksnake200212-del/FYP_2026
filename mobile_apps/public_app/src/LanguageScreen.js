@@ -3,12 +3,14 @@ import {
   StyleSheet,
   View,
   Text,
-  TouchableOpacity,
-  SafeAreaView
+  TouchableOpacity
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemed } from './theme';
 import { ArrowLeftIcon } from './Icons';
 
 export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, onBack }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [selected, setSelected] = useState(currentLang);
 
   const languages = [
@@ -31,7 +33,7 @@ export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, o
       {/* Top Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-          <ArrowLeftIcon size={22} color="#0F172A" />
+          <ArrowLeftIcon size={22} color={tc('#0F172A')} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Language</Text>
         <View style={{ width: 40 }} />
@@ -78,7 +80,7 @@ export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, o
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'

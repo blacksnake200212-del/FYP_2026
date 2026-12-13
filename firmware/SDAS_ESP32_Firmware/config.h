@@ -130,11 +130,13 @@
 #define GATE_DEG_MAX_LIMIT       90    // 50% of 180 degrees
 
 // Manual Mode Timeout (Seconds)
-// As in the project proposal: MANUAL mode holds until the operator returns to AUTO (0 = no
-// timeout). DANGER alarms (red light + siren) and stage SMS alerts still continue in MANUAL.
-// Set a value > 0 (e.g. 300) to make remote MANUAL / OPEN / CLOSE commands and a MANUAL mode
-// restored after a reboot return to AUTO by themselves after that many seconds.
-#define MANUAL_WATCHDOG_TIMEOUT_SEC 0
+// MANUAL mode returns to AUTO by itself after this many seconds, so a forgotten manual lock
+// can never leave the gate unregulated. Applies to every way into MANUAL: remote app/SMS
+// commands, serial MANUAL / OPEN / CLOSE, the physical OPEN / CLOSE buttons, and a MANUAL
+// mode restored from NVS after a reboot. Each new manual command restarts the timer.
+// DANGER alarms (red light + siren) and stage SMS alerts still continue in MANUAL.
+// Set to 0 to hold MANUAL until the operator returns to AUTO (the original proposal design).
+#define MANUAL_WATCHDOG_TIMEOUT_SEC 600   // 10 minutes
 
 // ============================================================================
 // NETWORK & CLOUD CREDENTIALS

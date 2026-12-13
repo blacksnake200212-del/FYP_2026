@@ -16,7 +16,8 @@ export default function SettingsScreen({
   onTriggerUpdateCheck,
   onNavigateToHistory,
   onNavigateToWeather,
-  onNavigateToContacts
+  onNavigateToContacts,
+  onNavigateToAlertsSms
 }) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
@@ -112,7 +113,7 @@ export default function SettingsScreen({
         >
           <View style={styles.navRowLeft}>
             <Text style={styles.navRowIcon}>📈</Text>
-            <View>
+            <View style={styles.navRowTexts}>
               <Text style={styles.navRowTitle}>Water Level History</Text>
               <Text style={styles.navRowSub}>Time-series hydrograph & reservoir trends</Text>
             </View>
@@ -129,7 +130,7 @@ export default function SettingsScreen({
         >
           <View style={styles.navRowLeft}>
             <Text style={styles.navRowIcon}>🌧️</Text>
-            <View>
+            <View style={styles.navRowTexts}>
               <Text style={styles.navRowTitle}>Weather & Forecast Outlook</Text>
               <Text style={styles.navRowSub}>Doppler radar, 5-day catchment predictions</Text>
             </View>
@@ -146,9 +147,24 @@ export default function SettingsScreen({
         >
           <View style={styles.navRowLeft}>
             <Text style={styles.navRowIcon}>📞</Text>
-            <View>
+            <View style={styles.navRowTexts}>
               <Text style={styles.navRowTitle}>Contacts & Messaging</Text>
               <Text style={styles.navRowSub}>Emergency phone directory & broadcast SMS</Text>
+            </View>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navRow}
+          onPress={onNavigateToAlertsSms}
+          activeOpacity={0.7}
+        >
+          <View style={styles.navRowLeft}>
+            <Text style={styles.navRowIcon}>📡</Text>
+            <View style={styles.navRowTexts}>
+              <Text style={styles.navRowTitle}>Alerts & SMS</Text>
+              <Text style={styles.navRowSub}>Send a stage alert, ask the node to text contacts, see recent requests</Text>
             </View>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -278,6 +294,10 @@ const styles = StyleSheet.create({
   navRowIcon: {
     fontSize: 24,
     marginRight: 14
+  },
+  navRowTexts: {
+    flex: 1,
+    marginRight: 8
   },
   navRowTitle: {
     fontSize: 14,

@@ -8,9 +8,11 @@ import {
   FlatList,
   Animated
 } from 'react-native';
+import { useThemed } from './theme';
 import { SUPABASE_CONFIG, supabase } from './supabaseClient';
 
 export default function AlertsTimeline({ currentStage = 'NORMAL' }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [alerts, setAlerts] = useState([]);
   const [filter, setFilter] = useState('ALL'); // ALL, DANGER, CLEAR_AREA, PRE_WARNING
   const [isLoading, setIsLoading] = useState(false);
@@ -80,13 +82,13 @@ export default function AlertsTimeline({ currentStage = 'NORMAL' }) {
   const getStageTheme = (stg) => {
     switch (stg) {
       case 'DANGER':
-        return { color: '#EF4444', icon: '🚨', label: 'CRITICAL DANGER' };
+        return { color: tc('#EF4444'), icon: '🚨', label: 'CRITICAL DANGER' };
       case 'CLEAR_AREA':
-        return { color: '#F97316', icon: '📢', label: 'CLEAR AREA' };
+        return { color: tc('#F97316'), icon: '📢', label: 'CLEAR AREA' };
       case 'PRE_WARNING':
-        return { color: '#EAB308', icon: '⚠️', label: 'PRE-WARNING' };
+        return { color: tc('#EAB308'), icon: '⚠️', label: 'PRE-WARNING' };
       default:
-        return { color: '#10B981', icon: '🟢', label: 'NORMAL' };
+        return { color: tc('#10B981'), icon: '🟢', label: 'NORMAL' };
     }
   };
 
@@ -105,7 +107,7 @@ export default function AlertsTimeline({ currentStage = 'NORMAL' }) {
 
         <TouchableOpacity style={styles.refreshBtn} onPress={fetchAlerts} disabled={isLoading}>
           {isLoading ? (
-            <ActivityIndicator size="small" color="#38BDF8" />
+            <ActivityIndicator size="small" color={tc('#38BDF8')} />
           ) : (
             <Text style={styles.refreshBtnText}>🔄 Refresh</Text>
           )}
@@ -191,7 +193,7 @@ export default function AlertsTimeline({ currentStage = 'NORMAL' }) {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   emptyCard: {
     backgroundColor: '#0A1327',
     borderRadius: 10,

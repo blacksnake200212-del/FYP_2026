@@ -5,8 +5,7 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Dimensions,
-  SafeAreaView
+  Dimensions
 } from 'react-native';
 import Svg, {
   Path,
@@ -117,7 +116,7 @@ export default function HistoryInsightsScreen({ onBack }) {
   const currentY = points.length > 0 ? getY(currentLevelM) : paddingTop + graphHeight / 2;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.header}>
         {onBack ? (
@@ -295,7 +294,7 @@ export default function HistoryInsightsScreen({ onBack }) {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

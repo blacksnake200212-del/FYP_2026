@@ -65,9 +65,10 @@ const int GATE_PCT_CLEAR_AREA      = 20;   // 20% - Advisory release (36 deg)
 const int GATE_PCT_DANGER          = 50;   // 50% - Emergency release (90 deg)
 const int GATE_PCT_MAX_LIMIT       = 50;   // 50% - Maximum allowable open limit
 
-// Manual hold, same as the real firmware and Proposal V.02: MANUAL stays until the operator
-// returns to AUTO (0 = no timeout). Set e.g. 60000 to make manual mode time out after 60 s.
-const unsigned long MANUAL_WATCHDOG_MS = 0;
+// Manual timeout, same as the real firmware (MANUAL_WATCHDOG_TIMEOUT_SEC): MANUAL returns to
+// AUTO by itself after 10 minutes; each new manual action restarts the timer.
+// Set to 0 to hold MANUAL until the operator returns to AUTO (the original proposal design).
+const unsigned long MANUAL_WATCHDOG_MS = 600000UL;   // 10 minutes
 
 // ----------------------------------------------------------------------------
 // ENUMS & STATE STRUCTURES
@@ -472,7 +473,7 @@ void handleButtons() {
             } else {
                 Serial.printf(">>> [MANUAL] CLOSE PRESSED -> Sluice Gate Stepped Down to %d%% (%d deg) <<<\n", targetPct, (int)currentServoAngle);
             }
-            Serial.println("     Manual mode active. Holds until AUTO (type AUTO in the Serial Monitor).");
+            Serial.println("     Manual mode active. Returns to AUTO after 10 min (or type AUTO in the Serial Monitor).");
             Serial.println("=======================================================");
         }
 
@@ -488,7 +489,7 @@ void handleButtons() {
             } else {
                 Serial.printf(">>> [MANUAL] OPEN PRESSED -> Sluice Gate OPENED TO %d%% (%d deg) <<<\n", targetPct, (int)currentServoAngle);
             }
-            Serial.println("     Manual mode active. Holds until AUTO (type AUTO in the Serial Monitor).");
+            Serial.println("     Manual mode active. Returns to AUTO after 10 min (or type AUTO in the Serial Monitor).");
             Serial.println("=======================================================");
         }
     }
@@ -497,9 +498,9 @@ void handleButtons() {
     prevOpen  = readOpen;
     prevClose = readClose;
 
-    // 4. Optional manual timeout (off by default: MANUAL holds until AUTO, as in the proposal)
+    // 4. Manual timeout: MANUAL returns to AUTO once MANUAL_WATCHDOG_MS has elapsed
     if (MANUAL_WATCHDOG_MS > 0 && currentControlMode == MODE_MANUAL) {
-        if (millis() > manualModeTimeoutMs) {
+        if ((long)(millis() - manualModeTimeoutMs) >= 0) {   // wrap-safe
             Serial.printf("\n[WATCHDOG] Manual override timed out (%lu s). Reverting to autonomous regulation.\n", MANUAL_WATCHDOG_MS / 1000);
             currentControlMode = MODE_AUTO;
             applyAutoGateForState(currentAlertState);

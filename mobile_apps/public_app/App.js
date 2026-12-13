@@ -5,14 +5,16 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  SafeAreaView,
   StatusBar,
   Image,
   Animated,
   Linking,
   ActivityIndicator,
-  Modal
+  Modal,
+  useColorScheme
 } from 'react-native';
+import { SafeAreaView, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   WaterDropIcon,
@@ -45,8 +47,45 @@ import CommunityUpdatesScreen from './src/CommunityUpdatesScreen';
 import { SUPABASE_CONFIG, supabase } from './src/supabaseClient';
 import UpdateBanner from './src/UpdateBanner';
 import { checkAppVersion, APP_VERSION } from './src/updateService';
+import AnimatedSplash from './src/brand/AnimatedSplash';
+import SdasMark from './src/brand/SdasMark';
+import { FadeInView, PressableScale, PulseDot, TabItem } from './src/brand/motion';
+import { ThemeContext, useThemed } from './src/theme';
+import { useResponsive, MAX_CONTENT_WIDTH } from './src/brand/responsive';
+import LevelChart from './src/LevelChart';
+import EvacuationScreen from './src/EvacuationScreen';
+import DangerAlert from './src/DangerAlert';
 
+const THEME_KEY = 'sdas_theme_mode';        // 'light' | 'dark' | 'system'
+const LAST_READING_KEY = 'sdas_last_reading'; // last live reading, shown when offline
+
+// Theme wrapper: keeps the chosen mode (saved on the phone) and gives it to every screen.
 export default function PublicApp() {
+  const system = useColorScheme();
+  const [mode, setModeState] = useState('light');
+  useEffect(() => {
+    AsyncStorage.getItem(THEME_KEY).then((m) => { if (m === 'light' || m === 'dark' || m === 'system') setModeState(m); }).catch(() => {});
+  }, []);
+  const setMode = (m) => { setModeState(m); AsyncStorage.setItem(THEME_KEY, m).catch(() => {}); };
+  const dark = mode === 'dark' || (mode === 'system' && system === 'dark');
+  return (
+    <SafeAreaProvider>
+      <ThemeContext.Provider value={{ dark, mode, setMode }}>
+        {/* On tablets the app is a centred column; on phones it fills the screen */}
+        <View style={{ flex: 1, backgroundColor: dark ? '#020617' : '#E2E8F0' }}>
+          <View style={{ flex: 1, width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' }}>
+            <PublicAppMain />
+          </View>
+        </View>
+      </ThemeContext.Provider>
+    </SafeAreaProvider>
+  );
+}
+
+function PublicAppMain() {
+  const { styles, c: tc, dark, mode, setMode } = useThemed(lightStyles);
+  const insets = useSafeAreaInsets();
+  const rs = useResponsive();
   const [lang, setLang] = useState('en'); // 'en', 'si', 'ta'
   const t = translations[lang] || translations.en;
 
@@ -54,6 +93,17 @@ export default function PublicApp() {
   // 'HOME', 'WELCOME', 'WEATHER', 'NOTIFICATIONS', 'CHAT', 'LANGUAGE', 'REPORT_FLOOD', 'COMMUNITY'
   const [currentScreen, setCurrentScreen] = useState('HOME');
   const [activeTab, setActiveTab] = useState('HOME'); // 'HOME', 'WEATHER', 'NOTIFICATIONS', 'MORE'
+
+  // Offline handling: no internet vs. dam not sending; last known reading saved on the phone
+  const [netOffline, setNetOffline] = useState(false);
+  const [lastPacketAt, setLastPacketAt] = useState(null);
+
+  // Full-screen DANGER alert (opens once each time LIVE data enters DANGER)
+  const [dangerOpen, setDangerOpen] = useState(false);
+  const dangerShownRef = useRef(false);
+
+  // Animated SDAS launch screen (shown once per app start)
+  const [showSplash, setShowSplash] = useState(true);
 
   // More Menu Modal State
   const [showMoreModal, setShowMoreModal] = useState(false);
@@ -131,6 +181,7 @@ export default function PublicApp() {
       });
 
       if (!response.ok) return;
+      setNetOffline(false);
 
       const data = await response.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -166,11 +217,45 @@ export default function PublicApp() {
 
         setHasRealTelemetry(isOnline);
         setLastSyncTime(packetTime ? packetTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+        setLastPacketAt(packetTime);
+        AsyncStorage.setItem(LAST_READING_KEY, JSON.stringify({
+          level_pct: live.level_pct, gate_percent: live.gate_percent, alert_state: live.alert_state, created_at: live.created_at
+        })).catch(() => {});
       }
     } catch (err) {
+      // fetch throws when the phone has no internet
+      setNetOffline(true);
+      setHasRealTelemetry(false);
+      setLastSyncTime((prev) => (prev === 'Connecting...' ? '' : prev));
       console.warn('Telemetry sync error:', err.message);
     }
   };
+
+  // Show the last saved reading straight away (useful when the app opens without internet)
+  useEffect(() => {
+    AsyncStorage.getItem(LAST_READING_KEY).then((raw) => {
+      if (!raw) return;
+      const r = JSON.parse(raw);
+      setLastSyncTime((prev) => {
+        if (prev !== 'Connecting...') return prev; // live data already arrived
+        const t = r.created_at ? new Date(r.created_at) : null;
+        setWaterLevel(parseFloat(r.level_pct) || 0);
+        setGatePercent(parseInt(r.gate_percent, 10) || 0);
+        setAlertKey(['NORMAL', 'PRE_WARNING', 'CLEAR_AREA', 'DANGER', 'SENSOR_FAULT'][r.alert_state] || 'NORMAL');
+        setLastPacketAt(t);
+        return t ? t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      });
+    }).catch(() => {});
+  }, []);
+
+  // Open the DANGER alert when live data enters DANGER; re-arm when it leaves DANGER
+  useEffect(() => {
+    if (hasRealTelemetry && alertKey === 'DANGER' && !dangerShownRef.current) {
+      dangerShownRef.current = true;
+      setDangerOpen(true);
+    }
+    if (alertKey !== 'DANGER') dangerShownRef.current = false;
+  }, [alertKey, hasRealTelemetry]);
 
   useEffect(() => {
     checkAppVersion('public_app', APP_VERSION).then(setUpdateInfo);
@@ -204,6 +289,11 @@ export default function PublicApp() {
 
           const packetTime = r.created_at ? new Date(r.created_at) : new Date();
           setHasRealTelemetry(true);
+          setNetOffline(false);
+          setLastPacketAt(packetTime);
+          AsyncStorage.setItem(LAST_READING_KEY, JSON.stringify({
+            level_pct: r.level_pct, gate_percent: r.gate_percent, alert_state: r.alert_state, created_at: r.created_at
+          })).catch(() => {});
           setLastSyncTime(packetTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         }
       })
@@ -246,77 +336,103 @@ export default function PublicApp() {
       return {
         label: 'Connecting...',
         sub: 'Loading the latest dam status.',
-        bg: '#F1F5F9',
-        border: '#E2E8F0',
-        text: '#475569',
-        icon: <InfoCircleIcon size={18} color="#475569" />
+        bg: tc('#F1F5F9', 'bg'),
+        border: tc('#E2E8F0', 'border'),
+        text: tc('#475569'),
+        icon: <InfoCircleIcon size={18} color={tc('#475569')} />
       };
     }
     if (!hasRealTelemetry) {
+      const mins = lastPacketAt ? Math.max(0, Math.round((Date.now() - lastPacketAt.getTime()) / 60000)) : null;
+      const ago = mins === null ? '' : mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+      const stageName = { NORMAL: 'Normal', PRE_WARNING: 'Pre-Warning', CLEAR_AREA: 'Clear Area', DANGER: 'DANGER', SENSOR_FAULT: 'Sensor fault' }[alertKey] || alertKey;
       return {
-        label: 'Status Not Live',
-        sub: `No update from the dam since ${lastSyncTime || 'unknown'}. Conditions may have changed - follow local authorities (DMC 117).`,
-        bg: '#FEF3C7',
-        border: '#FDE68A',
-        text: '#B45309',
-        icon: <AlertTriangleIcon size={18} color="#B45309" />
+        label: netOffline ? 'No internet: showing last known status' : 'Dam not sending data',
+        sub: lastPacketAt
+          ? `Last known: ${Math.round(waterLevel)}% (${stageName}) at ${lastSyncTime}, ${ago}. Conditions may have changed - follow local authorities (DMC 117).`
+          : 'No reading received yet. Follow local authorities (DMC 117).',
+        retry: true,
+        bg: tc('#FEF3C7', 'bg'),
+        border: tc('#FDE68A', 'border'),
+        text: tc('#B45309'),
+        icon: <AlertTriangleIcon size={18} color={tc('#B45309')} />
       };
     }
     if (alertKey === 'MAINTENANCE' || alertKey === 'SENSOR_FAULT') {
       return {
         label: 'Sensor Fault (Degraded Mode)',
         sub: 'Dual ultrasonic acoustic sensors out of agreement or echo lost. Maintenance alerted.',
-        bg: '#EFF6FF',
-        border: '#93C5FD',
-        text: '#1D4ED8', // Blue badge for sensor fault as specified in PDF
-        icon: <AlertTriangleIcon size={18} color="#1D4ED8" />
+        bg: tc('#EFF6FF', 'bg'),
+        border: tc('#93C5FD', 'border'),
+        text: tc('#1D4ED8'), // Blue badge for sensor fault as specified in PDF
+        icon: <AlertTriangleIcon size={18} color={tc('#1D4ED8')} />
       };
     }
     if (waterLevel >= 85 || alertKey === 'DANGER') {
       return {
         label: 'CRITICAL DANGER',
         sub: 'Evacuate downstream riverbanks immediately',
-        bg: '#FEE2E2',
-        border: '#FECACA',
-        text: '#DC2626',
-        icon: <AlertTriangleIcon size={18} color="#DC2626" />
+        bg: tc('#FEE2E2', 'bg'),
+        border: tc('#FECACA', 'border'),
+        text: tc('#DC2626'),
+        icon: <AlertTriangleIcon size={18} color={tc('#DC2626')} />
       };
     }
     if (waterLevel >= 80 || alertKey === 'CLEAR_AREA') {
       return {
         label: 'Clear Area',
         sub: 'Gate opening 20%. Move away from riverbanks and spillway areas now.',
-        bg: '#FFEDD5',
-        border: '#FED7AA',
-        text: '#C2410C',
-        icon: <AlertTriangleIcon size={18} color="#C2410C" />
+        bg: tc('#FFEDD5', 'bg'),
+        border: tc('#FED7AA', 'border'),
+        text: tc('#C2410C'),
+        icon: <AlertTriangleIcon size={18} color={tc('#C2410C')} />
       };
     }
     if (waterLevel >= 60 || alertKey === 'PRE_WARNING') {
       return {
         label: 'Pre-Warning Level',
         sub: 'Water level rising. Gates on standby.',
-        bg: '#FEF3C7',
-        border: '#FDE68A',
-        text: '#D97706',
-        icon: <InfoCircleIcon size={18} color="#D97706" />
+        bg: tc('#FEF3C7', 'bg'),
+        border: tc('#FDE68A', 'border'),
+        text: tc('#D97706'),
+        icon: <InfoCircleIcon size={18} color={tc('#D97706')} />
       };
     }
     return {
       label: 'Normal Level',
       sub: 'No danger at the moment',
-      bg: '#DCFCE7',
-      border: '#BBF7D0',
-      text: '#15803D',
-      icon: <CheckIcon size={18} color="#15803D" />
+      bg: tc('#DCFCE7', 'bg'),
+      border: tc('#BBF7D0', 'border'),
+      text: tc('#15803D'),
+      icon: <CheckIcon size={18} color={tc('#15803D')} />
     };
   };
 
   const statusBadge = getStatusBadge();
 
+  if (showSplash) {
+    return <AnimatedSplash variant="public" onFinish={() => setShowSplash(false)} />;
+  }
+
+  const dangerAlert = (
+    <DangerAlert
+      visible={dangerOpen}
+      waterLevel={waterLevel}
+      gatePercent={gatePercent}
+      onSafe={() => setDangerOpen(false)}
+      onOpenSafety={() => { setDangerOpen(false); setCurrentScreen('SAFETY'); }}
+    />
+  );
+  const withAlert = (screen) => (
+    <>
+      {screen}
+      {dangerAlert}
+    </>
+  );
+
   // If on Welcome Screen, render Welcome Screen
   if (currentScreen === 'WELCOME') {
-    return (
+    return withAlert(
       <WelcomeScreen
         onGetStarted={() => {
           setCurrentScreen('HOME');
@@ -330,7 +446,7 @@ export default function PublicApp() {
 
   // If on Sub-Screens with Back Navigation
   if (currentScreen === 'WEATHER') {
-    return (
+    return withAlert(
       <WeatherScreen
         weatherData={weatherData}
         dhtData={dhtData}
@@ -343,7 +459,7 @@ export default function PublicApp() {
   }
 
   if (currentScreen === 'NOTIFICATIONS') {
-    return (
+    return withAlert(
       <NotificationsScreen
         onBack={() => {
           setCurrentScreen('HOME');
@@ -354,7 +470,7 @@ export default function PublicApp() {
   }
 
   if (currentScreen === 'CHAT') {
-    return (
+    return withAlert(
       <ChatScreen
         waterLevel={waterLevel}
         alertKey={alertKey}
@@ -367,7 +483,7 @@ export default function PublicApp() {
   }
 
   if (currentScreen === 'LANGUAGE') {
-    return (
+    return withAlert(
       <LanguageScreen
         currentLang={lang}
         onSelectLanguage={setLang}
@@ -376,11 +492,21 @@ export default function PublicApp() {
     );
   }
 
+  if (currentScreen === 'SAFETY') {
+    return withAlert(
+      <EvacuationScreen
+        alertKey={alertKey}
+        waterLevel={waterLevel}
+        isLive={hasRealTelemetry}
+        onBack={() => setCurrentScreen('HOME')}
+      />
+    );
+  }
+
   if (currentScreen === 'REPORT_FLOOD') {
-    return (
+    return withAlert(
       <ReportFloodScreen
         t={t}
-        userLocation={null /* no GPS permission in this app yet: citizen types the place */}
         onReportSubmitted={() => setCurrentScreen('HOME')}
         onBack={() => setCurrentScreen('HOME')}
       />
@@ -388,7 +514,7 @@ export default function PublicApp() {
   }
 
   if (currentScreen === 'COMMUNITY') {
-    return (
+    return withAlert(
       <CommunityHubScreen
         t={t}
         onBack={() => {
@@ -402,7 +528,7 @@ export default function PublicApp() {
   // Default: Public Dashboard Home Screen (Screen 2 from Design Mockup)
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={tc('#FFFFFF', 'bg')} />
 
       {/* Global Version Update Banner */}
       <UpdateBanner
@@ -417,13 +543,17 @@ export default function PublicApp() {
           onPress={() => setShowMoreModal(true)}
           activeOpacity={0.7}
         >
-          <HamburgerIcon size={24} color="#0F172A" />
+          <HamburgerIcon size={24} color={tc('#0F172A')} />
         </TouchableOpacity>
 
         <View style={styles.headerCenter}>
-          <WaterDropIcon size={22} color="#0284C7" />
-          <Text style={styles.headerTitle}>Smart Dam</Text>
-          <Text style={styles.headerSubtitle}>Alerting System</Text>
+          <View style={styles.headerBrandRow}>
+            <SdasMark size={34} level={waterLevel} variant="public" />
+            <View style={{ marginLeft: 8 }}>
+              <Text style={styles.headerTitle}>SDAS</Text>
+              <Text style={styles.headerSubtitle}>Smart Dam Alert System</Text>
+            </View>
+          </View>
         </View>
 
         <TouchableOpacity
@@ -434,7 +564,7 @@ export default function PublicApp() {
           }}
           activeOpacity={0.7}
         >
-          <BellAlertIcon size={22} color="#0F172A" />
+          <BellAlertIcon size={22} color={tc('#0F172A')} />
           <View style={styles.bellBadge} />
         </TouchableOpacity>
       </View>
@@ -447,16 +577,16 @@ export default function PublicApp() {
             onPress={() => setShowMoreModal(true)}
             activeOpacity={0.8}
           >
-            <MapPinIcon size={16} color="#0284C7" />
-            <Text style={styles.locationText}>Tabbowa Dam (Puttalam)</Text>
+            <MapPinIcon size={16} color={tc('#0284C7')} />
+            <Text style={styles.locationText} numberOfLines={1}>Tabbowa Dam (Puttalam)</Text>
             <Text style={styles.dropdownArrow}>▾</Text>
           </TouchableOpacity>
 
-          <View style={[styles.liveSyncBadge, !hasRealTelemetry && { backgroundColor: '#FEE2E2', borderColor: '#FECACA' }]}>
-            <View style={[styles.liveSyncDot, !hasRealTelemetry && { backgroundColor: '#EF4444' }]} />
-            <Text style={[styles.liveSyncText, !hasRealTelemetry && { color: '#DC2626' }]}>
+          <View style={[styles.liveSyncBadge, !hasRealTelemetry && { backgroundColor: tc('#FEE2E2', 'bg'), borderColor: tc('#FECACA', 'border') }]}>
+            <PulseDot color={hasRealTelemetry ? tc('#16A34A') : tc('#EF4444')} size={7} active={hasRealTelemetry} style={{ marginRight: 6 }} />
+            <Text style={[styles.liveSyncText, !hasRealTelemetry && { color: tc('#DC2626') }]}>
               {hasRealTelemetry
-                ? `LIVE ${lastSyncTime}`
+                ? `LIVE ${lastSyncTime.replace(/:\d{2}(?=\s|$)/, '')}`
                 : (lastSyncTime ? `OFFLINE (${lastSyncTime})` : 'DISCONNECTED')}
             </Text>
           </View>
@@ -475,196 +605,220 @@ export default function PublicApp() {
           </View>
         )}
 
-        {/* Status Alert Banner Card */}
-        <View style={[styles.statusCard, { backgroundColor: statusBadge.bg, borderColor: statusBadge.border }]}>
-          <View style={styles.statusLeft}>
-            {statusBadge.icon}
-            <View style={{ marginLeft: 10 }}>
-              <Text style={[styles.statusTitle, { color: statusBadge.text }]}>
-                {statusBadge.label}
-              </Text>
-              <Text style={styles.statusSub}>
-                {statusBadge.sub}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Circular Water Level Gauge Card */}
-        <View style={styles.gaugeCard}>
-          <CircularGauge
-            percentage={waterLevel}
-            status={alertKey}
-            theme="light"
-            size={230}
-            strokeWidth={16}
-          />
-        </View>
-
-        {/* 3-Column Stats Row */}
-        <View style={styles.statsRowCard}>
-          <View style={styles.statColumn}>
-            <Text style={styles.statLabel}>Total Height</Text>
-            <Text style={styles.statValue}>{totalHeightM.toFixed(2)} m</Text>
-          </View>
-
-          <View style={styles.statDivider} />
-
-          <View style={styles.statColumn}>
-            <Text style={styles.statLabel}>Current Level</Text>
-            <Text style={[styles.statValue, { color: '#0284C7' }]}>{currentLevelM} m</Text>
-          </View>
-
-          <View style={styles.statDivider} />
-
-          <View style={styles.statColumn}>
-            <Text style={styles.statLabel}>Remaining</Text>
-            <Text style={styles.statValue}>{remainingM} m</Text>
-          </View>
-        </View>
-
-        {/* Today's Weather & DHT22 Environmental Card (Clickable to full Weather screen) */}
-        <TouchableOpacity
-          style={styles.weatherCard}
-          onPress={() => {
-            setCurrentScreen('WEATHER');
-            setActiveTab('WEATHER');
-          }}
-          activeOpacity={0.85}
-        >
-          <View style={styles.weatherLeft}>
-            <WeatherCloudSunIcon size={38} color="#F59E0B" />
-            <View style={{ marginLeft: 14, flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={styles.weatherTitle}>Dam Microclimate & Weather</Text>
-                <View style={styles.dhtPillBadge}>
-                  <View style={[styles.dhtPillDot, dhtData.temperature === null && { backgroundColor: '#94A3B8' }]} />
-                  <Text style={[styles.dhtPillText, dhtData.temperature === null && { color: '#94A3B8' }]}>
-                    {dhtData.temperature !== null ? 'DHT22 SENSOR' : 'NO SENSOR'}
-                  </Text>
-                </View>
+        <FadeInView delay={0}>
+          {/* Status Alert Banner Card */}
+          <View style={[styles.statusCard, { backgroundColor: statusBadge.bg, borderColor: statusBadge.border }]}>
+            <View style={styles.statusLeft}>
+              {statusBadge.icon}
+              <View style={{ marginLeft: 10, flex: 1 }}>
+                <Text style={[styles.statusTitle, { color: statusBadge.text }]}>
+                  {statusBadge.label}
+                </Text>
+                <Text style={styles.statusSub}>
+                  {statusBadge.sub}
+                </Text>
+                {statusBadge.retry && (
+                  <TouchableOpacity onPress={fetchLiveDamStatus} style={styles.retryBtn} activeOpacity={0.8}>
+                    <Text style={styles.retryText}>↻ Try again</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-              <Text style={styles.weatherSub}>
-                Dam Site Ambient: <Text style={styles.weatherTemp}>{dhtData.temperature !== null ? `${dhtData.temperature}°C` : '--'}</Text>
-              </Text>
-              <Text style={styles.weatherMetrics}>
-                Humidity: {dhtData.humidity !== null ? `${dhtData.humidity}%` : '--'}  •  Sound Speed: {dhtData.speedOfSound !== null ? `${dhtData.speedOfSound} m/s` : '--'}
-              </Text>
             </View>
           </View>
-          <Text style={styles.weatherChevron}>›</Text>
-        </TouchableOpacity>
+        </FadeInView>
 
-        {/* Community Flood Hub Card */}
-        <View style={styles.communityHubCard}>
-          <View style={styles.commHubHeader}>
-            <View style={styles.commHubTitleRow}>
-              <CommunityIcon size={20} color="#0284C7" />
-              <Text style={styles.commHubTitle}>Community Flood Hub</Text>
+        <FadeInView delay={90}>
+          {/* Circular Water Level Gauge Card */}
+          <View style={styles.gaugeCard}>
+            <CircularGauge
+              percentage={waterLevel}
+              status={alertKey}
+              theme={dark ? 'dark' : 'light'}
+              size={rs.fit(230, 0.62, 0.3)}
+              strokeWidth={rs.isSmall ? 13 : 16}
+            />
+          </View>
+        </FadeInView>
+
+        <FadeInView delay={180}>
+          {/* 3-Column Stats Row */}
+          <View style={styles.statsRowCard}>
+            <View style={styles.statColumn}>
+              <Text style={styles.statLabel}>Total Height</Text>
+              <Text style={styles.statValue}>{totalHeightM.toFixed(2)} m</Text>
             </View>
-            <View style={styles.commLiveBadge}>
-              <View style={styles.commLiveDot} />
-              <Text style={styles.commLiveText}>Live Alerts</Text>
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statColumn}>
+              <Text style={styles.statLabel}>Current Level</Text>
+              <Text style={[styles.statValue, { color: tc('#0284C7') }]}>{currentLevelM} m</Text>
+            </View>
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statColumn}>
+              <Text style={styles.statLabel}>Remaining</Text>
+              <Text style={styles.statValue}>{remainingM} m</Text>
             </View>
           </View>
+        </FadeInView>
 
-          <Text style={styles.commHubDesc}>
-            Crowdsourced field reports, operator-verified flood warnings & neighborhood chat.
-          </Text>
+        <FadeInView delay={225}>
+          {/* Stay Safe: what to do now, emergency calls, safe places */}
+          <PressableScale style={[styles.safetyCard, alertKey === 'DANGER' && styles.safetyCardDanger]} onPress={() => setCurrentScreen('SAFETY')}>
+            <Text style={styles.safetyIcon}>🛟</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.safetyTitle, alertKey === 'DANGER' && { color: tc('#FFFFFF') }]}>Stay Safe</Text>
+              <Text style={[styles.safetySub, alertKey === 'DANGER' && { color: tc('#FEE2E2') }]}>What to do now  •  Call 117  •  Safe places</Text>
+            </View>
+            <Text style={[styles.weatherChevron, alertKey === 'DANGER' && { color: tc('#FFFFFF') }]}>›</Text>
+          </PressableScale>
+        </FadeInView>
 
-          <View style={styles.commHubButtons}>
-            <TouchableOpacity
-              style={styles.commReportBtn}
-              onPress={() => setCurrentScreen('REPORT_FLOOD')}
-              activeOpacity={0.8}
-            >
-              <ReportFloodIcon size={18} color="#FFFFFF" />
-              <Text style={styles.commReportBtnText}>🚨 Report Flood</Text>
-            </TouchableOpacity>
+        <FadeInView delay={250}>
+          <LevelChart theme={dark ? 'dark' : 'light'} />
+        </FadeInView>
 
-            <TouchableOpacity
-              style={styles.commFeedBtn}
-              onPress={() => {
-                setCurrentScreen('COMMUNITY');
-                setActiveTab('COMMUNITY');
-              }}
-              activeOpacity={0.8}
-            >
-              <CommunityIcon size={18} color="#0284C7" />
-              <Text style={styles.commFeedBtnText}>👥 Community Hub</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Quick Action Button for AI Assistant */}
-        <View style={styles.quickActionRow}>
+        <FadeInView delay={270}>
+          {/* Today's Weather & DHT22 Environmental Card (Clickable to full Weather screen) */}
           <TouchableOpacity
-            style={[styles.quickButton, { backgroundColor: '#F0FDF4', borderColor: '#DCFCE7' }]}
-            onPress={() => setCurrentScreen('CHAT')}
-            activeOpacity={0.8}
+            style={styles.weatherCard}
+            onPress={() => {
+              setCurrentScreen('WEATHER');
+              setActiveTab('WEATHER');
+            }}
+            activeOpacity={0.85}
           >
-            <ChatBubbleIcon size={20} color="#0284C7" />
-            <Text style={[styles.quickButtonText, { color: '#15803D' }]}>Ask Smart Dam Assistant (AI Chat)</Text>
+            <View style={styles.weatherLeft}>
+              <WeatherCloudSunIcon size={38} color={tc('#F59E0B')} />
+              <View style={{ marginLeft: 14, flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={styles.weatherTitle}>Dam Microclimate & Weather</Text>
+                  <View style={styles.dhtPillBadge}>
+                    <View style={[styles.dhtPillDot, dhtData.temperature === null && { backgroundColor: tc('#94A3B8', 'bg') }]} />
+                    <Text style={[styles.dhtPillText, dhtData.temperature === null && { color: tc('#94A3B8') }]}>
+                      {dhtData.temperature !== null ? 'DHT22 SENSOR' : 'NO SENSOR'}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.weatherSub}>
+                  Dam Site Ambient: <Text style={styles.weatherTemp}>{dhtData.temperature !== null ? `${dhtData.temperature}°C` : '--'}</Text>
+                </Text>
+                <Text style={styles.weatherMetrics}>
+                  Humidity: {dhtData.humidity !== null ? `${dhtData.humidity}%` : '--'}  •  Sound Speed: {dhtData.speedOfSound !== null ? `${dhtData.speedOfSound} m/s` : '--'}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.weatherChevron}>›</Text>
           </TouchableOpacity>
-        </View>
+        </FadeInView>
+
+        <FadeInView delay={360}>
+          {/* Community Flood Hub Card */}
+          <View style={styles.communityHubCard}>
+            <View style={styles.commHubHeader}>
+              <View style={styles.commHubTitleRow}>
+                <CommunityIcon size={20} color={tc('#0284C7')} />
+                <Text style={styles.commHubTitle}>Community Flood Hub</Text>
+              </View>
+              <View style={styles.commLiveBadge}>
+                <View style={styles.commLiveDot} />
+                <Text style={styles.commLiveText}>Live Alerts</Text>
+              </View>
+            </View>
+
+            <Text style={styles.commHubDesc}>
+              Crowdsourced field reports, operator-verified flood warnings & neighborhood chat.
+            </Text>
+
+            <View style={styles.commHubButtons}>
+              <PressableScale
+                containerStyle={{ flex: 1 }}
+                style={styles.commReportBtn}
+                onPress={() => setCurrentScreen('REPORT_FLOOD')}
+              >
+                <ReportFloodIcon size={18} color={tc('#FFFFFF')} />
+                <Text style={styles.commReportBtnText}>🚨 Report Flood</Text>
+              </PressableScale>
+
+              <TouchableOpacity
+                style={styles.commFeedBtn}
+                onPress={() => {
+                  setCurrentScreen('COMMUNITY');
+                  setActiveTab('COMMUNITY');
+                }}
+                activeOpacity={0.8}
+              >
+                <CommunityIcon size={18} color={tc('#0284C7')} />
+                <Text style={styles.commFeedBtnText}>👥 Community Hub</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </FadeInView>
+
+        <FadeInView delay={450}>
+          {/* Quick Action Button for the Safety Assistant (rule-based answers from live data) */}
+          <View style={styles.quickActionRow}>
+            <TouchableOpacity
+              style={[styles.quickButton, { backgroundColor: tc('#F0FDF4', 'bg'), borderColor: tc('#DCFCE7', 'border') }]}
+              onPress={() => setCurrentScreen('CHAT')}
+              activeOpacity={0.8}
+            >
+              <ChatBubbleIcon size={20} color={tc('#0284C7')} />
+              <Text style={[styles.quickButtonText, { color: tc('#15803D') }]}>Ask the SDAS Safety Assistant</Text>
+            </TouchableOpacity>
+          </View>
+        </FadeInView>
       </ScrollView>
 
-      {/* Bottom Navigation Bar */}
+      {/* Bottom Navigation Bar (animated: icon springs up, pill fades in) */}
       <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={[styles.navTab, activeTab === 'HOME' && styles.navTabActive]}
+        <TabItem
+          active={activeTab === 'HOME'}
           onPress={() => handleTabPress('HOME')}
-          activeOpacity={0.7}
-        >
-          <HomeIcon size={22} color={activeTab === 'HOME' ? '#0284C7' : '#94A3B8'} />
-          <Text style={[styles.navLabel, activeTab === 'HOME' && styles.navLabelActive]}>
-            Home
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, activeTab === 'COMMUNITY' && styles.navTabActive]}
+          label="Home"
+          activeColor={tc('#0284C7')}
+          inactiveColor={tc('#94A3B8')}
+          pillColor={tc('#E0F2FE', 'bg')}
+          renderIcon={(col) => <HomeIcon size={22} color={col} />}
+        />
+        <TabItem
+          active={activeTab === 'COMMUNITY'}
           onPress={() => handleTabPress('COMMUNITY')}
-          activeOpacity={0.7}
-        >
-          <CommunityIcon size={22} color={activeTab === 'COMMUNITY' ? '#0284C7' : '#94A3B8'} />
-          <Text style={[styles.navLabel, activeTab === 'COMMUNITY' && styles.navLabelActive]}>
-            Community
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, activeTab === 'WEATHER' && styles.navTabActive]}
+          label="Community"
+          activeColor={tc('#0284C7')}
+          inactiveColor={tc('#94A3B8')}
+          pillColor={tc('#E0F2FE', 'bg')}
+          renderIcon={(col) => <CommunityIcon size={22} color={col} />}
+        />
+        <TabItem
+          active={activeTab === 'WEATHER'}
           onPress={() => handleTabPress('WEATHER')}
-          activeOpacity={0.7}
-        >
-          <WeatherCloudSunIcon size={22} color={activeTab === 'WEATHER' ? '#0284C7' : '#94A3B8'} />
-          <Text style={[styles.navLabel, activeTab === 'WEATHER' && styles.navLabelActive]}>
-            Weather
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, activeTab === 'NOTIFICATIONS' && styles.navTabActive]}
+          label="Weather"
+          activeColor={tc('#0284C7')}
+          inactiveColor={tc('#94A3B8')}
+          pillColor={tc('#E0F2FE', 'bg')}
+          renderIcon={(col) => <WeatherCloudSunIcon size={22} color={col} />}
+        />
+        <TabItem
+          active={activeTab === 'NOTIFICATIONS'}
           onPress={() => handleTabPress('NOTIFICATIONS')}
-          activeOpacity={0.7}
-        >
-          <BellAlertIcon size={22} color={activeTab === 'NOTIFICATIONS' ? '#0284C7' : '#94A3B8'} />
-          <Text style={[styles.navLabel, activeTab === 'NOTIFICATIONS' && styles.navLabelActive]}>
-            Notifications
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.navTab, activeTab === 'MORE' && styles.navTabActive]}
+          label="Alerts"
+          activeColor={tc('#0284C7')}
+          inactiveColor={tc('#94A3B8')}
+          pillColor={tc('#E0F2FE', 'bg')}
+          renderIcon={(col) => <BellAlertIcon size={22} color={col} />}
+        />
+        <TabItem
+          active={activeTab === 'MORE'}
           onPress={() => handleTabPress('MORE')}
-          activeOpacity={0.7}
-        >
-          <MoreHorizontalIcon size={22} color={activeTab === 'MORE' ? '#0284C7' : '#94A3B8'} />
-          <Text style={[styles.navLabel, activeTab === 'MORE' && styles.navLabelActive]}>
-            More
-          </Text>
-        </TouchableOpacity>
+          label="More"
+          activeColor={tc('#0284C7')}
+          inactiveColor={tc('#94A3B8')}
+          pillColor={tc('#E0F2FE', 'bg')}
+          renderIcon={(col) => <MoreHorizontalIcon size={22} color={col} />}
+        />
       </View>
 
       {/* "More" Menu Modal */}
@@ -679,7 +833,7 @@ export default function PublicApp() {
           activeOpacity={1}
           onPress={() => setShowMoreModal(false)}
         >
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { paddingBottom: 24 + insets.bottom }]}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Menu & Community</Text>
 
@@ -690,8 +844,8 @@ export default function PublicApp() {
                 setCurrentScreen('REPORT_FLOOD');
               }}
             >
-              <ReportFloodIcon size={22} color="#EF4444" />
-              <Text style={styles.sheetItemText}>Report Local Flooding (GPS + Photo)</Text>
+              <ReportFloodIcon size={22} color={tc('#EF4444')} />
+              <Text style={styles.sheetItemText}>Report Local Flooding (location + photo)</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -701,7 +855,7 @@ export default function PublicApp() {
                 setCurrentScreen('COMMUNITY');
               }}
             >
-              <CommunityIcon size={22} color="#0284C7" />
+              <CommunityIcon size={22} color={tc('#0284C7')} />
               <Text style={styles.sheetItemText}>Community Flood Alerts Feed</Text>
             </TouchableOpacity>
 
@@ -712,9 +866,34 @@ export default function PublicApp() {
                 setCurrentScreen('CHAT');
               }}
             >
-              <ChatBubbleIcon size={22} color="#0284C7" />
-              <Text style={styles.sheetItemText}>Ask Smart Dam Assistant (AI Chat)</Text>
+              <ChatBubbleIcon size={22} color={tc('#0284C7')} />
+              <Text style={styles.sheetItemText}>Ask the SDAS Safety Assistant</Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.sheetItem}
+              onPress={() => {
+                setShowMoreModal(false);
+                setCurrentScreen('SAFETY');
+              }}
+            >
+              <Text style={{ fontSize: 20 }}>🛟</Text>
+              <Text style={styles.sheetItemText}>Stay Safe (what to do, emergency calls)</Text>
+            </TouchableOpacity>
+
+            <View style={styles.sheetItem}>
+              <Text style={{ fontSize: 20 }}>{dark ? '🌙' : '☀️'}</Text>
+              <Text style={[styles.sheetItemText, { flex: 1 }]}>Theme</Text>
+              {[['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']].map(([m, label]) => (
+                <TouchableOpacity
+                  key={m}
+                  onPress={() => setMode(m)}
+                  style={[styles.themeChip, mode === m && styles.themeChipOn]}
+                >
+                  <Text style={[styles.themeChipText, mode === m && styles.themeChipTextOn]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
             <TouchableOpacity
               style={styles.sheetItem}
@@ -740,11 +919,12 @@ export default function PublicApp() {
           </View>
         </TouchableOpacity>
       </Modal>
+      {dangerAlert}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'
@@ -779,11 +959,44 @@ const styles = StyleSheet.create({
   headerCenter: {
     alignItems: 'center'
   },
+  retryBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FDE68A'
+  },
+  retryText: { fontSize: 12, fontWeight: '800', color: '#B45309' },
+  safetyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
+    marginBottom: 14
+  },
+  safetyCardDanger: { backgroundColor: '#DC2626', borderColor: '#B91C1C' },
+  safetyIcon: { fontSize: 30, marginRight: 12 },
+  safetyTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  safetySub: { fontSize: 12, color: '#64748B', marginTop: 2 },
+  themeChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: '#F1F5F9', marginLeft: 6 },
+  themeChipOn: { backgroundColor: '#0284C7' },
+  themeChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  themeChipTextOn: { color: '#FFFFFF' },
+  headerBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center'
+  },
   headerTitle: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '900',
     color: '#0F172A',
-    letterSpacing: -0.3
+    letterSpacing: 2
   },
   headerSubtitle: {
     fontSize: 11,
@@ -804,6 +1017,8 @@ const styles = StyleSheet.create({
     marginBottom: 12
   },
   locationChip: {
+    flexShrink: 1,
+    marginRight: 8,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
@@ -841,6 +1056,7 @@ const styles = StyleSheet.create({
     color: '#059669'
   },
   locationText: {
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '700',
     color: '#0F172A',
@@ -965,6 +1181,8 @@ const styles = StyleSheet.create({
     flex: 1
   },
   weatherTitle: {
+    flexShrink: 1,
+    marginRight: 6,
     fontSize: 14,
     fontWeight: '700',
     color: '#0F172A'
@@ -1194,6 +1412,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#F1F5F9'
   },
   sheetItemText: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '600',
     color: '#1E293B',

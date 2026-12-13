@@ -11,10 +11,12 @@ import {
   Platform,
   ActivityIndicator
 } from 'react-native';
+import { useThemed } from './theme';
 import { supabase } from './supabaseClient';
 import { ChatBubbleIcon } from './Icons';
 
 export default function CommunityChatScreen({ t, onBack }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [inputText, setInputText] = useState('');
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -128,7 +130,7 @@ export default function CommunityChatScreen({ t, onBack }) {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
       {/* Header */}
@@ -144,7 +146,7 @@ export default function CommunityChatScreen({ t, onBack }) {
             <Text style={styles.channelSub}>Tabbowa Dam Community Channel</Text>
           </View>
         </View>
-        <ChatBubbleIcon size={24} color="#2563EB" />
+        <ChatBubbleIcon size={24} color={tc('#2563EB')} />
       </View>
 
       {/* Messages Scroll Feed */}
@@ -156,12 +158,12 @@ export default function CommunityChatScreen({ t, onBack }) {
       >
         {isLoading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="small" color="#2563EB" />
+            <ActivityIndicator size="small" color={tc('#2563EB')} />
             <Text style={styles.loadingText}>Loading community discussion...</Text>
           </View>
         ) : messages.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <ChatBubbleIcon size={40} color="#CBD5E1" />
+            <ChatBubbleIcon size={40} color={tc('#CBD5E1')} />
             <Text style={styles.emptyTitle}>No Messages Yet</Text>
             <Text style={styles.emptySub}>
               Be the first to post a message or question regarding local weather, water levels, or road conditions.
@@ -224,7 +226,7 @@ export default function CommunityChatScreen({ t, onBack }) {
         <TextInput
           style={styles.input}
           placeholder={t.typeMessage || 'Type a message to community...'}
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={tc('#94A3B8')}
           value={inputText}
           onChangeText={setInputText}
           onSubmitEditing={handleSend}
@@ -232,7 +234,7 @@ export default function CommunityChatScreen({ t, onBack }) {
         />
         <TouchableOpacity style={styles.sendBtn} onPress={handleSend} disabled={isSending}>
           {isSending ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={tc('#FFFFFF')} />
           ) : (
             <Text style={styles.sendIcon}>➤</Text>
           )}
@@ -242,7 +244,7 @@ export default function CommunityChatScreen({ t, onBack }) {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F1F5F9' },
   header: {
     flexDirection: 'row',

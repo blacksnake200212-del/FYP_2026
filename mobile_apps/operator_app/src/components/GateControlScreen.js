@@ -8,8 +8,7 @@ import {
   Switch,
   Image,
   Alert,
-  ActivityIndicator,
-  SafeAreaView
+  ActivityIndicator
 } from 'react-native';
 import {
   ArrowLeftIcon,
@@ -194,7 +193,7 @@ export default function GateControlScreen({ operatorUser, onBack }) {
   const isGateOpen = currentGatePercent > 0;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.header}>
         {onBack ? (
@@ -279,9 +278,9 @@ export default function GateControlScreen({ operatorUser, onBack }) {
         <View style={styles.safetyNoticeCard}>
           <Text style={styles.safetyNoticeIcon}>ℹ️</Text>
           <View style={{ flex: 1, marginLeft: 8 }}>
-            <Text style={styles.safetyNoticeTitle}>Manual Mode Holds Until AUTO</Text>
+            <Text style={styles.safetyNoticeTitle}>Manual Mode Times Out After 10 Minutes</Text>
             <Text style={styles.safetyNoticeBody}>
-              A manual gate position stays until you switch back to Automatic Mode. Danger alarms (red light, siren) and stage SMS alerts still continue in Manual Mode.
+              A manual gate position holds for 10 minutes, then the gate returns to Automatic Mode by itself. Each new manual command restarts the 10 minutes. You can also switch back to Automatic Mode at any time. Danger alarms (red light, siren) and stage SMS alerts still continue in Manual Mode.
             </Text>
           </View>
         </View>
@@ -384,7 +383,7 @@ export default function GateControlScreen({ operatorUser, onBack }) {
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

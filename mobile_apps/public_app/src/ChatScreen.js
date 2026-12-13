@@ -6,20 +6,22 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  SafeAreaView,
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemed } from './theme';
 import { ArrowLeftIcon, SendIcon, WaterDropIcon } from './Icons';
 
 export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMAL', gatePercent = 0, isLive = false, weather = null }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [inputText, setInputText] = useState('');
   const [messages, setMessages] = useState([
     {
       id: 'msg-1',
       sender: 'BOT',
-      text: "Hello! I'm your Smart Dam assistant. How can I help you today?",
-      time: '09:12 AM'
+      text: "Hello! I'm the SDAS Safety Assistant. I answer from the live dam data using fixed safety rules (not AI). Ask about the water level, the gate, safety or the weather.",
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
   const scrollViewRef = useRef();
@@ -95,25 +97,25 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         {/* Top Header */}
         <View style={styles.header}>
           <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-            <ArrowLeftIcon size={22} color="#0F172A" />
+            <ArrowLeftIcon size={22} color={tc('#0F172A')} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Chat</Text>
+          <Text style={styles.headerTitle}>Safety Assistant</Text>
           <View style={{ width: 40 }} />
         </View>
 
         {/* Bot Profile Header Banner */}
         <View style={styles.botBanner}>
           <View style={styles.botAvatar}>
-            <WaterDropIcon size={22} color="#0284C7" />
+            <WaterDropIcon size={22} color={tc('#0284C7')} />
           </View>
           <View>
-            <Text style={styles.botName}>Smart Dam</Text>
-            <Text style={styles.botStatus}>Online • Automated Hydro Assistant</Text>
+            <Text style={styles.botName}>SDAS Safety Assistant</Text>
+            <Text style={styles.botStatus}>Rule-based answers from live dam data</Text>
           </View>
         </View>
 
@@ -136,7 +138,7 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
               >
                 {!isUser && (
                   <View style={styles.msgAvatar}>
-                    <WaterDropIcon size={16} color="#0284C7" />
+                    <WaterDropIcon size={16} color={tc('#0284C7')} />
                   </View>
                 )}
 
@@ -173,7 +175,7 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
           <TextInput
             style={styles.textInput}
             placeholder="Type a message..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={tc('#94A3B8')}
             value={inputText}
             onChangeText={setInputText}
             onSubmitEditing={handleSend}
@@ -185,7 +187,7 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
             disabled={!inputText.trim()}
             activeOpacity={0.8}
           >
-            <SendIcon size={18} color="#FFFFFF" />
+            <SendIcon size={18} color={tc('#FFFFFF')} />
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -193,7 +195,7 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'

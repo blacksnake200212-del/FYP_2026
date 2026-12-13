@@ -4,8 +4,7 @@ import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
-  SafeAreaView
+  TouchableOpacity
 } from 'react-native';
 import {
   ArrowLeftIcon,
@@ -46,7 +45,7 @@ export default function WeatherForecastScreen({ onBack }) {
   const fiveDay = wx?.daily || [];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.header}>
         {onBack ? (
@@ -124,7 +123,7 @@ export default function WeatherForecastScreen({ onBack }) {
           </Text>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

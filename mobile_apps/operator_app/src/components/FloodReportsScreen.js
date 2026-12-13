@@ -9,7 +9,8 @@ import {
   Image,
   ActivityIndicator,
   Alert,
-  RefreshControl
+  RefreshControl,
+  Linking
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../supabaseClient';
@@ -93,9 +94,10 @@ export default function FloodReportsScreen({ operatorUser }) {
           reported_at_text: new Date(item.created_at).toLocaleString(),
           reporter_name: item.reporter_name || 'Citizen User',
           description: item.description || 'No description provided.',
-          distance_km: item.distance_km || 2.4,
-          latitude: item.latitude || 8.5284,
-          longitude: item.longitude || 80.9922,
+          // FIX: missing values were filled with 2.4 km and Kantalai (Trincomalee) coordinates
+          distance_km: item.distance_km ?? null,
+          latitude: item.latitude ?? null,
+          longitude: item.longitude ?? null,
           photo_url: item.photo_url || null,
           status: item.status || 'PENDING'
         }));
@@ -201,7 +203,7 @@ export default function FloodReportsScreen({ operatorUser }) {
       <View style={styles.header}>
         <View style={styles.headerRow}>
           <ClipboardReportIcon size={24} color="#38BDF8" />
-          <View style={{ marginLeft: 8 }}>
+          <View style={{ marginLeft: 8, flex: 1 }}>
             <Text style={styles.headerTitle}>Flood Reports Verification</Text>
             <Text style={styles.headerSub}>Verify Citizen Flood Reports & Dispatch Geofenced Alerts</Text>
           </View>
@@ -350,11 +352,18 @@ export default function FloodReportsScreen({ operatorUser }) {
                 <View style={styles.modalField}>
                   <Text style={styles.fieldLabel}>LOCATION & PROXIMITY</Text>
                   <Text style={styles.fieldVal}>
-                    📍 {selectedReport.location_name} ({selectedReport.distance_km} km from dam)
+                    📍 {selectedReport.location_name}
+                    {selectedReport.distance_km != null ? ` (${selectedReport.distance_km} km from dam)` : ' (no GPS distance)'}
                   </Text>
-                  <Text style={styles.coordText}>
-                    GPS: {selectedReport.latitude}, {selectedReport.longitude}
-                  </Text>
+                  {selectedReport.latitude != null && selectedReport.longitude != null && (
+                    <TouchableOpacity
+                      onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${selectedReport.latitude},${selectedReport.longitude}`)}
+                    >
+                      <Text style={styles.coordText}>
+                        GPS: {selectedReport.latitude}, {selectedReport.longitude}  •  Open in Maps ↗
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 <View style={styles.modalField}>

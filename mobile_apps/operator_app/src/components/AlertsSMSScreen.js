@@ -13,7 +13,7 @@ import HoldButton from './HoldButton';
 import { supabase } from '../supabaseClient';
 import { sendGateCommand } from '../commandService';
 
-export default function AlertsSMSScreen({ operatorUser }) {
+export default function AlertsSMSScreen({ operatorUser, onBack }) {
   const [selectedGroup, setSelectedGroup] = useState('ALL_RECIPIENTS');
   const [selectedStage, setSelectedStage] = useState('PRE_WARNING');
   const [customNotes, setCustomNotes] = useState('');
@@ -146,10 +146,23 @@ export default function AlertsSMSScreen({ operatorUser }) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.headerTitle}>CELLULAR EMERGENCY SMS GATEWAY</Text>
+      {onBack && (
+        <TouchableOpacity onPress={onBack} style={styles.backRow} activeOpacity={0.7}>
+          <Text style={styles.backText}>‹ Settings</Text>
+        </TouchableOpacity>
+      )}
+      <Text style={styles.headerTitle}>ALERTS & SMS</Text>
       <Text style={styles.headerSubtitle}>
-        Hardware SIM800L Quad-Band GSM Modem • Autonomous Staged Broadcast
+        Send an alert to the public app and ask the ESP32 to text the contact list (SIM800L)
       </Text>
+
+      {/* What really happens (the node has one built-in SMS text) */}
+      <View style={styles.noteCard}>
+        <Text style={styles.noteText}>
+          ℹ️ The public app shows the stage and message you choose. The ESP32 texts every number in
+          the contact list using its built-in pre-warning SMS; the group below is saved in the log only.
+        </Text>
+      </View>
 
       {/* Select Stage */}
       <Text style={styles.sectionTitle}>1. SELECT WARNING STAGE TEMPLATE</Text>
@@ -177,7 +190,7 @@ export default function AlertsSMSScreen({ operatorUser }) {
       </View>
 
       {/* Select Recipient Group */}
-      <Text style={styles.sectionTitle}>2. TARGET RECIPIENT GROUP</Text>
+      <Text style={styles.sectionTitle}>2. GROUP (SAVED IN THE LOG)</Text>
       <View style={styles.groupGrid}>
         {[
           { key: 'ALL_RECIPIENTS', label: '👥 ALL CONTACTS (Tiers 1-3)' },
@@ -200,7 +213,7 @@ export default function AlertsSMSScreen({ operatorUser }) {
       </View>
 
       {/* Message Preview Box */}
-      <Text style={styles.sectionTitle}>3. CELLULAR PAYLOAD PREVIEW</Text>
+      <Text style={styles.sectionTitle}>3. MESSAGE FOR THE PUBLIC APP & LOG</Text>
       <View style={styles.previewCard}>
         <Text style={styles.previewContent}>{finalMessage}</Text>
         <View style={styles.charCountRow}>
@@ -208,7 +221,7 @@ export default function AlertsSMSScreen({ operatorUser }) {
             Length: {finalMessage.length} chars (
             {Math.ceil(finalMessage.length / 160)} GSM SMS segment)
           </Text>
-          <Text style={styles.carrierNote}>SIM800L • Baud 9600</Text>
+          <Text style={styles.carrierNote}>Public alert + log</Text>
         </View>
       </View>
 
@@ -224,16 +237,19 @@ export default function AlertsSMSScreen({ operatorUser }) {
 
       {/* Safety Hold-to-Confirm Broadcast Button */}
       <HoldButton
-        title={`📡 DISPATCH ${selectedStage} SMS`}
-        subtitle={`Sends cellular broadcast to ${selectedGroup}`}
+        title={`📡 SEND ${selectedStage.replace('_', ' ')} ALERT`}
+        subtitle="Public app alert + ESP32 SMS to all contacts"
         confirmColor={selectedStage === 'DANGER' ? '#EF4444' : '#F59E0B'}
         onConfirm={handleDispatchSms}
         disabled={isSending}
       />
 
       {/* Live SIM800L Queue Log */}
-      <Text style={[styles.sectionTitle, { marginTop: 20 }]}>SIM800L TRANSMISSION QUEUE</Text>
+      <Text style={[styles.sectionTitle, { marginTop: 20 }]}>RECENT SMS REQUESTS</Text>
       <View style={styles.queueCard}>
+        {smsQueue.length === 0 && (
+          <Text style={styles.queueSnippet}>No SMS requests yet.</Text>
+        )}
         {smsQueue.map((job) => (
           <View key={job.id} style={styles.queueRow}>
             <View style={styles.queueMain}>
@@ -258,7 +274,7 @@ export default function AlertsSMSScreen({ operatorUser }) {
               <Text style={styles.statusBadgeText}>
                 {job.status === 'COMPLETED'
                   ? `SENT (${job.deliveredCount})`
-                  : job.status}
+                  : job.status === 'QUEUED' ? 'REQUESTED' : job.status}
               </Text>
             </View>
           </View>
@@ -269,6 +285,17 @@ export default function AlertsSMSScreen({ operatorUser }) {
 }
 
 const styles = StyleSheet.create({
+  backRow: { paddingVertical: 6, marginBottom: 6 },
+  backText: { color: '#00F0FF', fontSize: 15, fontWeight: '700' },
+  noteCard: {
+    backgroundColor: '#0F2A3A',
+    borderColor: '#155E75',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14
+  },
+  noteText: { color: '#A5F3FC', fontSize: 12, lineHeight: 17 },
   container: {
     flex: 1,
     backgroundColor: '#0B1120'

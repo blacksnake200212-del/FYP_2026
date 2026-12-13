@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet, View, Text, Animated } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, Text, Animated, Easing } from 'react-native';
 import Svg, { Circle, G, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -23,13 +23,33 @@ export default function CircularGauge({
   // Clamped percentage 0 - 100
   const clampedPct = Math.min(Math.max(percentage, 0), 100);
 
+  // Count-up readout that follows the arc animation
+  const [shownPct, setShownPct] = useState(0);
+  useEffect(() => {
+    const id = animatedValue.addListener(({ value }) => setShownPct(value));
+    return () => animatedValue.removeListener(id);
+  }, []);
+
   useEffect(() => {
     Animated.timing(animatedValue, {
       toValue: clampedPct,
-      duration: 1000,
+      duration: 1100,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false
     }).start();
   }, [clampedPct]);
+
+  // Alert halo: a ring that pulses outward, faster and stronger as the stage gets worse
+  const pulse = useRef(new Animated.Value(0)).current;
+  const pulseMs = status === 'DANGER' ? 900 : status === 'CLEAR_AREA' ? 1300 : status === 'PRE_WARNING' ? 1800 : 0;
+  useEffect(() => {
+    if (!pulseMs) { pulse.setValue(0); return undefined; }
+    const loop = Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: pulseMs, easing: Easing.out(Easing.quad), useNativeDriver: true })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulseMs]);
 
   // Interpolate strokeDashoffset
   const strokeDashoffset = animatedValue.interpolate({
@@ -37,9 +57,6 @@ export default function CircularGauge({
     outputRange: [circumference, 0]
   });
 
-  // Real dam scaled height (3.00 m full supply level)
-  const realDamM = ((clampedPct / 100.0) * 3.00).toFixed(2);
-  const realDamCm = Math.round((clampedPct / 100.0) * 300);
 
   const isLight = theme === 'light';
 
@@ -71,9 +88,26 @@ export default function CircularGauge({
   };
 
   const gradient = getGradientColors();
+  const shownM = ((shownPct / 100.0) * 3.00).toFixed(2);
+  const shownCm = Math.round((shownPct / 100.0) * 300);
 
   return (
     <View style={[styles.container, { width: size, height: size }]}>
+      {pulseMs > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: radius * 2 + strokeWidth,
+            height: radius * 2 + strokeWidth,
+            borderRadius: radius + strokeWidth / 2,
+            borderWidth: 4,
+            borderColor: gradient.start,
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0] }),
+            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] }) }]
+          }}
+        />
+      )}
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <Defs>
           <LinearGradient id="gaugeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -110,16 +144,16 @@ export default function CircularGauge({
 
       {/* Center Readout Content */}
       <View style={styles.centerTextContainer}>
-        <Text style={[styles.waterLevelLabel, { color: isLight ? '#64748B' : '#94A3B8' }]}>
+        <Text style={[styles.waterLevelLabel, { color: isLight ? '#64748B' : '#94A3B8', fontSize: Math.max(10, size * 0.057) }]}>
           Water Level
         </Text>
 
-        <Text style={[styles.percentValue, { color: isLight ? '#0284C7' : '#FFFFFF' }]}>
-          {Math.round(clampedPct)}%
+        <Text style={[styles.percentValue, { color: isLight ? '#0284C7' : '#FFFFFF', fontSize: size * 0.19, lineHeight: size * 0.22 }]}>
+          {Math.round(shownPct)}%
         </Text>
 
-        <Text style={[styles.depthValue, { color: isLight ? '#0F172A' : '#38BDF8' }]}>
-          {realDamM} m ({realDamCm} cm)
+        <Text style={[styles.depthValue, { color: isLight ? '#0F172A' : '#38BDF8', fontSize: Math.max(10, size * 0.058) }]}>
+          {shownM} m ({shownCm} cm)
         </Text>
       </View>
     </View>

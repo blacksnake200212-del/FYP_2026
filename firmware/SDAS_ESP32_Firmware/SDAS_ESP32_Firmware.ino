@@ -167,18 +167,18 @@ void handleSerialCommand(String cmd) {
     } else if (upper.equals("BTN") || upper.equals("BUTTONS") || upper.equals("BUTTON")) {
         stateMachine.printButtonStatus();
     } else if (upper.equals("MANUAL")) {
-        stateMachine.requestManualGatePercent(actuatorManager.getCurrentGatePercent(), 0);
+        stateMachine.requestManualGatePercent(actuatorManager.getCurrentGatePercent(), MANUAL_WATCHDOG_TIMEOUT_SEC);
         actuatorManager.setBuzzerPattern(BUZZER_SHORT_BEEP);
-        Serial.println("[CMD] Switched to MANUAL mode (Operator lock active, auto-revert disabled).");
+        Serial.printf("[CMD] Switched to MANUAL mode (auto-revert to AUTO in %d s).\n", MANUAL_WATCHDOG_TIMEOUT_SEC);
     } else if (upper.equals("OPEN")) {
-        stateMachine.requestManualGatePercent(20, 0);
+        stateMachine.requestManualGatePercent(20, MANUAL_WATCHDOG_TIMEOUT_SEC);
         actuatorManager.setBuzzerPattern(BUZZER_SHORT_BEEP);
         actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Orange
-        Serial.println("[CMD] Sluice gate set to 20% (Manual mode, holding indefinitely, Orange LED)");
+        Serial.printf("[CMD] Sluice gate set to 20%% (Manual mode, auto-revert in %d s, Orange LED)\n", MANUAL_WATCHDOG_TIMEOUT_SEC);
     } else if (upper.startsWith("OPEN ")) {
         int pct = upper.substring(5).toInt();
         pct = constrain(pct, 0, GATE_PCT_MAX_LIMIT);
-        stateMachine.requestManualGatePercent(pct, 0);
+        stateMachine.requestManualGatePercent(pct, MANUAL_WATCHDOG_TIMEOUT_SEC);
         actuatorManager.setBuzzerPattern(BUZZER_SHORT_BEEP);
         if (pct >= GATE_PCT_DANGER) {
             actuatorManager.setRGBAlert(STATE_DANGER); // Red
@@ -187,13 +187,13 @@ void handleSerialCommand(String cmd) {
         } else {
             actuatorManager.setRGBAlert(STATE_PRE_WARNING);
         }
-        Serial.printf("[CMD] Sluice gate set to %d%% (Manual mode, holding indefinitely)\n", pct);
+        Serial.printf("[CMD] Sluice gate set to %d%% (Manual mode, auto-revert in %d s)\n", pct, MANUAL_WATCHDOG_TIMEOUT_SEC);
     } else if (upper.equals("CLOSE")) {
-        stateMachine.requestManualGatePercent(GATE_PCT_CLOSED, 0);
+        stateMachine.requestManualGatePercent(GATE_PCT_CLOSED, MANUAL_WATCHDOG_TIMEOUT_SEC);
         actuatorManager.setTargetGatePercent(GATE_PCT_CLOSED);
         actuatorManager.setBuzzerPattern(BUZZER_SHORT_BEEP);
         actuatorManager.setRGBAlert(stateMachine.getStatus().alertState); // Green
-        Serial.println("[CMD] Sluice gate CLOSED to 0% (MANUAL CLOSE - Holding closed in Manual mode)");
+        Serial.printf("[CMD] Sluice gate CLOSED to 0%% (MANUAL CLOSE - auto-revert in %d s)\n", MANUAL_WATCHDOG_TIMEOUT_SEC);
     } else if (upper.startsWith("SPEED ")) {
         float spd = upper.substring(6).toFloat();
         if (spd >= 0.5f && spd <= 15.0f) {

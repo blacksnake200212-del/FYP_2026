@@ -1,16 +1,11 @@
 {
   "expo": {
-    "name": "SDAS Public Flood Advisory",
+    "name": "SDAS",
     "slug": "sdas-public-portal",
     "version": "2.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0284C7"
-    },
-    "userInterfaceStyle": "dark",
+    "icon": "./assets/app-icon.png",
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -18,12 +13,14 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.sdas.publicportal",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "SDAS requires your location to determine downstream flood proximity and evacuation zones along Deduru Oya and Tabbowa reservoir basin."
+        "NSLocationWhenInUseUsageDescription": "SDAS attaches your location to a flood report so dam operators know where the flooding is.",
+        "NSCameraUsageDescription": "SDAS uses the camera so you can attach a photo of the flooding to your report.",
+        "NSPhotoLibraryUsageDescription": "SDAS lets you attach a flood photo from your gallery to your report."
       }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
         "backgroundColor": "#0284C7"
       },
       "package": "com.sdas.publicportal",
@@ -32,7 +29,8 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "ACCESS_NETWORK_STATE",
-        "VIBRATE"
+        "VIBRATE",
+        "CAMERA"
       ]
     },
     "web": {
@@ -43,6 +41,30 @@
         "projectId": "f1d29dc5-1b3d-4e26-8992-93d1fed12716"
       }
     },
-    "owner": "vibe_code"
+    "owner": "vibe_code",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SDAS attaches your location to a flood report so dam operators know where the flooding is."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "SDAS uses the camera so you can attach a photo of the flooding to your report.",
+          "photosPermission": "SDAS lets you attach a flood photo from your gallery to your report."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0284C7"
+        }
+      ]
+    ]
   }
 }

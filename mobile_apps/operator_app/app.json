@@ -1,15 +1,10 @@
 {
   "expo": {
-    "name": "SDAS Operator Console",
+    "name": "SDAS Ops",
     "slug": "sdas-operator-console",
     "version": "2.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B132B"
-    },
+    "icon": "./assets/app-icon.png",
     "userInterfaceStyle": "dark",
     "assetBundlePatterns": [
       "**/*"
@@ -25,8 +20,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0B132B"
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
+        "backgroundColor": "#0F172A"
       },
       "package": "com.sdas.operatorconsole",
       "permissions": [
@@ -43,6 +38,17 @@
         "projectId": "0c5659bb-de49-49c4-93b3-be0839238187"
       }
     },
-    "owner": "vibe_code"
+    "owner": "vibe_code",
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0F172A"
+        }
+      ]
+    ]
   }
 }

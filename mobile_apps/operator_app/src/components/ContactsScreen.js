@@ -9,7 +9,6 @@ import {
   Alert,
   Modal,
   Linking,
-  SafeAreaView,
   ActivityIndicator,
   Platform
 } from 'react-native';
@@ -548,7 +547,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       {/* Top Header */}
       <View style={styles.header}>
         {onBack ? (
@@ -558,9 +557,9 @@ export default function ContactsScreen({ onBack, operatorUser }) {
         ) : (
           <View style={{ width: 40 }} />
         )}
-        <View style={{ alignItems: 'center' }}>
-          <Text style={styles.headerTitle}>Emergency Contacts & Messaging</Text>
-          <Text style={styles.headerSub}>Demo Testing Directory (3 Dedicated Numbers)</Text>
+        <View style={{ alignItems: 'center', flex: 1, marginHorizontal: 6 }}>
+          <Text style={[styles.headerTitle, { textAlign: 'center' }]} numberOfLines={2}>Emergency Contacts & Messaging</Text>
+          <Text style={[styles.headerSub, { textAlign: 'center' }]} numberOfLines={1}>Demo Testing Directory (3 Dedicated Numbers)</Text>
         </View>
         <TouchableOpacity
           style={styles.refreshButton}
@@ -615,7 +614,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
 
         {/* Action Header: Add Contact Button */}
         <View style={styles.directoryHeaderRow}>
-          <View>
+          <View style={{ flex: 1, marginRight: 8 }}>
             <Text style={styles.directoryTitle}>
               {activeTab === 'ALL'
                 ? 'Demo Testing Directory (3 Numbers)'
@@ -636,7 +635,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
             }}
             activeOpacity={0.8}
           >
-            <Text style={styles.addContactText}>+ Add Contact Manually</Text>
+            <Text style={styles.addContactText}>+ Add Contact</Text>
           </TouchableOpacity>
         </View>
 
@@ -709,7 +708,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
         {/* Send Emergency Broadcast to Contacts Section */}
         <View style={styles.broadcastSection}>
           <View style={styles.broadcastHeader}>
-            <View>
+            <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.broadcastTitle}>Broadcast Alert to Saved Contacts</Text>
               <Text style={styles.broadcastSub}>
                 Queues cellular SMS via SIM800L modem to all {filteredContacts.length} {activeTab} contacts
@@ -931,7 +930,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -1245,6 +1244,7 @@ const styles = StyleSheet.create({
   },
   dispatchMainBtn: {
     flex: 2,
+    paddingHorizontal: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1259,6 +1259,8 @@ const styles = StyleSheet.create({
     elevation: 2
   },
   dispatchMainText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800'
@@ -1276,6 +1278,7 @@ const styles = StyleSheet.create({
     gap: 6
   },
   dispatchNativeText: {
+    flexShrink: 1,
     color: '#38BDF8',
     fontSize: 12,
     fontWeight: '700'

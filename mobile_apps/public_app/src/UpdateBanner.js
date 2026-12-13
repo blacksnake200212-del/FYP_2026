@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Modal, Linking } from 'react-native';
+import { useThemed } from './theme';
 
 export default function UpdateBanner({ updateInfo, onCheckUpdate }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [dismissed, setDismissed] = useState(false);
 
   if (!updateInfo || !updateInfo.config) {
@@ -65,7 +67,7 @@ export default function UpdateBanner({ updateInfo, onCheckUpdate }) {
   return null;
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   blockingContainer: {
     flex: 1,
     backgroundColor: '#0A0F1D',

@@ -5,9 +5,10 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  RefreshControl,
-  SafeAreaView
+  RefreshControl
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemed } from './theme';
 import { supabase } from './supabaseClient';
 import {
   ArrowLeftIcon,
@@ -18,6 +19,7 @@ import {
 } from './Icons';
 
 export default function NotificationsScreen({ onBack }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [notifications, setNotifications] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -92,32 +94,32 @@ export default function NotificationsScreen({ onBack }) {
     switch (type) {
       case 'ALERT':
         return (
-          <View style={[styles.iconCircle, { backgroundColor: '#FEE2E2' }]}>
-            <AlertTriangleIcon size={18} color="#EF4444" />
+          <View style={[styles.iconCircle, { backgroundColor: tc('#FEE2E2', 'bg') }]}>
+            <AlertTriangleIcon size={18} color={tc('#EF4444')} />
           </View>
         );
       case 'INFO':
         return (
-          <View style={[styles.iconCircle, { backgroundColor: '#E0F2FE' }]}>
-            <InfoCircleIcon size={18} color="#0284C7" />
+          <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
+            <InfoCircleIcon size={18} color={tc('#0284C7')} />
           </View>
         );
       case 'SYSTEM':
         return (
-          <View style={[styles.iconCircle, { backgroundColor: '#DCFCE7' }]}>
-            <CheckIcon size={18} color="#15803D" />
+          <View style={[styles.iconCircle, { backgroundColor: tc('#DCFCE7', 'bg') }]}>
+            <CheckIcon size={18} color={tc('#15803D')} />
           </View>
         );
       case 'WEATHER':
         return (
-          <View style={[styles.iconCircle, { backgroundColor: '#E0F2FE' }]}>
-            <CloudRainIcon size={18} color="#0284C7" />
+          <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
+            <CloudRainIcon size={18} color={tc('#0284C7')} />
           </View>
         );
       default:
         return (
-          <View style={[styles.iconCircle, { backgroundColor: '#F1F5F9' }]}>
-            <InfoCircleIcon size={18} color="#64748B" />
+          <View style={[styles.iconCircle, { backgroundColor: tc('#F1F5F9', 'bg') }]}>
+            <InfoCircleIcon size={18} color={tc('#64748B')} />
           </View>
         );
     }
@@ -139,7 +141,7 @@ export default function NotificationsScreen({ onBack }) {
       <View style={styles.header}>
         {onBack ? (
           <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-            <ArrowLeftIcon size={22} color="#0F172A" />
+            <ArrowLeftIcon size={22} color={tc('#0F172A')} />
           </TouchableOpacity>
         ) : (
           <View style={{ width: 40 }} />
@@ -174,7 +176,7 @@ export default function NotificationsScreen({ onBack }) {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'
@@ -229,6 +231,8 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   headerLeft: {
+    flex: 1,
+    marginRight: 8,
     flexDirection: 'row',
     alignItems: 'center'
   },
@@ -241,6 +245,7 @@ const styles = StyleSheet.create({
     marginRight: 10
   },
   cardTitle: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '700'
   },

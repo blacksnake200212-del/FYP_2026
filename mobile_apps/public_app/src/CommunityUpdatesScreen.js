@@ -8,10 +8,12 @@ import {
   RefreshControl,
   Image
 } from 'react-native';
+import { useThemed } from './theme';
 import { supabase } from './supabaseClient';
 import { ClipboardReportIcon, CheckShieldIcon } from './Icons';
 
 export default function CommunityUpdatesScreen({ t, onBack }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL', 'REPORTS', 'ALERTS'
   const [items, setItems] = useState([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -100,7 +102,7 @@ export default function CommunityUpdatesScreen({ t, onBack }) {
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={fetchCommunityUpdates} tintColor="#2563EB" />}
+      refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={fetchCommunityUpdates} tintColor={tc('#2563EB')} />}
     >
       {/* Header */}
       <View style={styles.headerRow}>
@@ -142,7 +144,7 @@ export default function CommunityUpdatesScreen({ t, onBack }) {
       <View style={styles.feed}>
         {filteredUpdates.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <ClipboardReportIcon size={44} color="#CBD5E1" />
+            <ClipboardReportIcon size={44} color={tc('#CBD5E1')} />
             <Text style={styles.emptyTitle}>No Community Alerts</Text>
             <Text style={styles.emptySubtitle}>
               {activeFilter === 'REPORTS'
@@ -171,7 +173,7 @@ export default function CommunityUpdatesScreen({ t, onBack }) {
                 <Text style={styles.relativeTimeText}>{item.relativeTime}</Text>
                 {item.verified && (
                   <View style={styles.verifiedBadge}>
-                    <CheckShieldIcon size={14} color="#15803D" />
+                    <CheckShieldIcon size={14} color={tc('#15803D')} />
                     <Text style={styles.verifiedBadgeText}>✓ {t.verified || 'Verified by Ops'}</Text>
                   </View>
                 )}
@@ -184,7 +186,7 @@ export default function CommunityUpdatesScreen({ t, onBack }) {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   content: { padding: 18, paddingBottom: 40 },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },

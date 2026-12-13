@@ -3,9 +3,10 @@ import {
   StyleSheet,
   View,
   Text,
-  TouchableOpacity,
-  SafeAreaView
+  TouchableOpacity
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemed } from './theme';
 import {
   ArrowLeftIcon,
   CommunityIcon,
@@ -18,6 +19,7 @@ import CommunityChatScreen from './CommunityChatScreen';
 import ReportFloodScreen from './ReportFloodScreen';
 
 export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES' }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   // 'UPDATES', 'CHAT', 'REPORT'
   const [subTab, setSubTab] = useState(initialSubTab);
 
@@ -27,7 +29,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
       <View style={styles.header}>
         {onBack ? (
           <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-            <ArrowLeftIcon size={22} color="#0F172A" />
+            <ArrowLeftIcon size={22} color={tc('#0F172A')} />
           </TouchableOpacity>
         ) : (
           <View style={{ width: 40 }} />
@@ -43,7 +45,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
           onPress={() => setSubTab('UPDATES')}
           activeOpacity={0.8}
         >
-          <ClipboardReportIcon size={16} color={subTab === 'UPDATES' ? '#FFFFFF' : '#64748B'} />
+          <ClipboardReportIcon size={16} color={subTab === 'UPDATES' ? tc('#FFFFFF') : tc('#64748B')} />
           <Text style={[styles.pillText, subTab === 'UPDATES' && styles.pillTextActive]}>
             Verified Alerts
           </Text>
@@ -54,7 +56,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
           onPress={() => setSubTab('CHAT')}
           activeOpacity={0.8}
         >
-          <ChatBubbleIcon size={16} color={subTab === 'CHAT' ? '#FFFFFF' : '#64748B'} />
+          <ChatBubbleIcon size={16} color={subTab === 'CHAT' ? tc('#FFFFFF') : tc('#64748B')} />
           <Text style={[styles.pillText, subTab === 'CHAT' && styles.pillTextActive]}>
             Discussions
           </Text>
@@ -65,7 +67,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
           onPress={() => setSubTab('REPORT')}
           activeOpacity={0.8}
         >
-          <ReportFloodIcon size={16} color={subTab === 'REPORT' ? '#FFFFFF' : '#EF4444'} />
+          <ReportFloodIcon size={16} color={subTab === 'REPORT' ? tc('#FFFFFF') : tc('#EF4444')} />
           <Text style={[styles.pillText, subTab === 'REPORT' && styles.pillTextActive]}>
             Report Flood
           </Text>
@@ -94,7 +96,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'

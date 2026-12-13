@@ -5,47 +5,43 @@ import {
   Text,
   TouchableOpacity,
   Image,
-  SafeAreaView,
-  StatusBar
+  StatusBar,
+  ScrollView
 } from 'react-native';
-import { WaterDropIcon } from './Icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemed } from './theme';
+import SdasMark from './brand/SdasMark';
+import { FadeInView, PressableScale } from './brand/motion';
 
 export default function WelcomeScreen({ onGetStarted, currentLang, onSelectLang }) {
+  const { styles, c: tc, dark } = useThemed(lightStyles);
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={tc('#FFFFFF', 'bg')} />
 
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container} bounces={false} showsVerticalScrollIndicator={false}>
         {/* Top Header Logo & Branding */}
         <View style={styles.brandSection}>
-          <View style={styles.logoCircle}>
-            <View style={styles.logoInnerCircle}>
-              <WaterDropIcon size={42} color="#0284C7" />
-            </View>
-          </View>
-          <Text style={styles.appTitle}>Smart Dam</Text>
-          <Text style={styles.appSubtitle}>Alerting System</Text>
+          <SdasMark size={120} level={62} variant="public" ripple />
+          <Text style={[styles.appTitle, { marginTop: 14, letterSpacing: 4 }]}>SDAS</Text>
+          <Text style={styles.appSubtitle}>Smart Dam Alert System</Text>
           <Text style={styles.mottoText}>Safer Dams  •  Safer Communities</Text>
         </View>
 
         {/* Scenic Reservoir Landscape Card */}
-        <View style={styles.imageCard}>
+        <FadeInView delay={150} style={styles.imageCard}>
           <Image
             source={{ uri: 'https://images.unsplash.com/photo-1547683905-f686c993aae5?w=800&auto=format&fit=crop&q=80' }}
             style={styles.damImage}
             resizeMode="cover"
           />
-        </View>
+        </FadeInView>
 
         {/* Action Buttons */}
         <View style={styles.actionSection}>
-          <TouchableOpacity
-            style={styles.getStartedButton}
-            onPress={onGetStarted}
-            activeOpacity={0.85}
-          >
+          <PressableScale style={styles.getStartedButton} onPress={onGetStarted}>
             <Text style={styles.getStartedText}>Enter Live Portal</Text>
-          </TouchableOpacity>
+          </PressableScale>
 
           {/* Trilingual Flag Selector */}
           <View style={styles.langSelectorRow}>
@@ -74,18 +70,18 @@ export default function WelcomeScreen({ onGetStarted, currentLang, onSelectLang 
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF'
   },
   container: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 24,
     justifyContent: 'space-between',
     paddingVertical: 20
