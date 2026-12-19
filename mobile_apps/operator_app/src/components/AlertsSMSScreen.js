@@ -11,30 +11,35 @@ import {
 } from 'react-native';
 import HoldButton from './HoldButton';
 import { supabase } from '../supabaseClient';
-import { sendGateCommand } from '../commandService';
+import { logAudit, sendGateCommand } from '../commandService';
+import useLiveReading from '../useLiveReading';
 
 export default function AlertsSMSScreen({ operatorUser, onBack }) {
-  const [selectedGroup, setSelectedGroup] = useState('ALL_RECIPIENTS');
+  const { row, isLive } = useLiveReading('alerts-sms-readings');
   const [selectedStage, setSelectedStage] = useState('PRE_WARNING');
   const [customNotes, setCustomNotes] = useState('');
   const [isSending, setIsSending] = useState(false);
 
   const [smsQueue, setSmsQueue] = useState([]);
 
-  // Template generator
+  // These texts make no claim about the gate: sending an alert does not move it.
   const getTemplateText = () => {
     switch (selectedStage) {
       case 'DANGER':
-        return `[SDAS CRITICAL DANGER] Sluice gate opening to 50% flood relief. Immediate evacuation ordered for lowland riverbanks. - SDAS Control`;
+        return 'Tabbowa Dam: DANGER. Move to higher ground now. Do not cross moving water. Call 117 for help.';
       case 'CLEAR_AREA':
-        return `[SDAS CLEAR AREA] Sluice gate opening to 20% advisory spillway. Clear spillway zone and downstream livestock immediately. - SDAS Control`;
+        return 'Tabbowa Dam: leave the river banks and the spillway area now. Move animals to a safe place.';
+      case 'NORMAL':
+        return 'Tabbowa Dam: all clear. The water level is back to normal. Keep away from damaged roads and banks.';
       default:
-        return `[SDAS PRE-WARNING] Tabbowa Dam reservoir rising. Gate remains closed. Engineering staff on standby. - SDAS Control`;
+        return 'Tabbowa Dam: the water level is rising. Stay alert and keep away from the river.';
     }
   };
+  const liveStage = isLive && row ? ['NORMAL', 'PRE_WARNING', 'CLEAR_AREA', 'DANGER'][row.alert_state] : null;
+  const sendsSms = selectedStage === 'PRE_WARNING';
 
   const finalMessage = customNotes.trim()
-    ? `${getTemplateText()} (Note: ${customNotes.trim()})`
+    ? `${getTemplateText()} ${customNotes.trim()}`
     : getTemplateText();
 
   // Load latest SMS jobs from Supabase
@@ -68,79 +73,45 @@ export default function AlertsSMSScreen({ operatorUser, onBack }) {
     fetchSmsJobs();
   }, []);
 
-  // Queue SMS Dispatch in Supabase
-  const handleDispatchSms = async () => {
+  // Publishes the alert in the public app. For a pre-warning it also asks the node to text its contact
+  // list; the node's only SMS text is the pre-warning, so it is not used for other stages.
+  const handleSend = async () => {
     setIsSending(true);
-
     try {
-      // 1. Insert into sms_jobs
-      const { data: jobData, error: jobErr } = await supabase
-        .from('sms_jobs')
-        .insert([
-          {
-            message: finalMessage,
-            recipient_group: selectedGroup,
-            status: 'QUEUED',
-            delivered_count: 0
-          }
-        ])
-        .select();
-      if (jobErr) throw new Error(jobErr.message);
-
-      // 2. Ask the node to send its pre-warning SMS to the contact list (the ESP32 reads the
-      // commands table every ~5 s; it does NOT read sms_jobs, which is only a log).
-      const cmd = await sendGateCommand('PREWARN_SMS', operatorUser, 0);
-
-      // 3. Insert into alerts table for public & audit tracking
-      await supabase.from('alerts').insert([
+      const { error } = await supabase.from('alerts').insert([
         {
           stage: selectedStage,
           source: 'MANUAL',
           message: finalMessage,
-          water_level_pct: null,   // FIX: was a made-up 81.5% / 20% gate
-          gate_percent: null
+          water_level_pct: liveStage ? row.level_pct : null,
+          gate_percent: liveStage ? row.gate_percent : null
         }
       ]);
+      if (error) throw new Error(error.message);
+      logAudit('PUBLIC_ALERT_SENT', operatorUser, { stage: selectedStage, message: finalMessage });
 
-      // 4. Log to audit_log
-      await supabase.from('audit_log').insert([
-        {
-          action: 'DISPATCH_SMS_BROADCAST',
-          payload: {
-            stage: selectedStage,
-            group: selectedGroup,
-            message: finalMessage,
-            operator: operatorUser?.email || null
-          }
-        }
-      ]);
-
-      // Add to local state queue
-      const newJob = {
-        id: jobData?.[0]?.id || `job-${Date.now()}`,
-        group: selectedGroup,
-        stage: selectedStage,
-        message: finalMessage,
-        status: 'QUEUED',
-        deliveredCount: 0,
-        createdAt: new Date().toLocaleTimeString()
-      };
-
-      setSmsQueue((prev) => [newJob, ...prev]);
-
-      // FIX: this used to fake "SENDING" -> "COMPLETED (6 delivered)" with timers. There is no
-      // delivery report from the SIM800L, so the job stays QUEUED and the operator is told the truth.
-      setIsSending(false);
+      if (!sendsSms) {
+        Alert.alert('Alert Sent', 'It is now in the public app.');
+        return;
+      }
+      const cmd = await sendGateCommand('PREWARN_SMS', operatorUser, 0, { test_only: false });
+      if (cmd.ok) {
+        // sms_jobs is only the log shown below; the node does not read it
+        await supabase.from('sms_jobs').insert([
+          { message: finalMessage, recipient_group: 'ALL_RECIPIENTS', status: 'QUEUED', delivered_count: 0 }
+        ]);
+        fetchSmsJobs();
+      }
       Alert.alert(
-        cmd.ok ? 'Broadcast Requested' : 'Logged, but NOT sent to the node',
+        'Alert Sent',
         cmd.ok
-          ? 'The ESP32 will pick this up within about 5 seconds and text the contact list using its pre-warning message. Check the node or a test phone to confirm delivery.'
-          : `The job was logged, but the command to the ESP32 failed: ${cmd.message}`
+          ? 'It is now in the public app. The dam node was asked to text its contacts; confirm with one contact, because there is no delivery report.'
+          : `It is now in the public app, but the SMS request failed: ${cmd.message}`
       );
     } catch (err) {
-      console.warn('[SMS Dispatch Error]:', err.message);
+      Alert.alert('Alert NOT Sent', err.message || 'network error');
+    } finally {
       setIsSending(false);
-      Alert.alert('Dispatch Failed', err.message);
     }
   };
 
@@ -153,83 +124,53 @@ export default function AlertsSMSScreen({ operatorUser, onBack }) {
       )}
       <Text style={styles.headerTitle}>ALERTS & SMS</Text>
       <Text style={styles.headerSubtitle}>
-        Send an alert to the public app and ask the ESP32 to text the contact list (SIM800L)
+        Sends a message to every resident using the public app
       </Text>
 
       {/* What really happens (the node has one built-in SMS text) */}
       <View style={styles.noteCard}>
         <Text style={styles.noteText}>
-          ℹ️ The public app shows the stage and message you choose. The ESP32 texts every number in
-          the contact list using its built-in pre-warning SMS; the group below is saved in the log only.
+          {liveStage
+            ? `The dam is at ${Number(row.level_pct).toFixed(1)}% (${liveStage.replace('_', ' ').toLowerCase()}).`
+            : 'The dam is not sending live readings.'}
+          {liveStage && liveStage !== selectedStage ? ' This does NOT match the stage you chose.' : ''}
+          {sendsSms ? ' The dam node will also text its contacts the pre-warning SMS.' : ' No SMS is sent for this stage from here.'}
         </Text>
       </View>
 
       {/* Select Stage */}
-      <Text style={styles.sectionTitle}>1. SELECT WARNING STAGE TEMPLATE</Text>
+      <Text style={styles.sectionTitle}>1. STAGE</Text>
       <View style={styles.tabsRow}>
-        <TouchableOpacity
-          style={[styles.tabBtn, selectedStage === 'PRE_WARNING' && styles.tabBtnActiveWarn]}
-          onPress={() => setSelectedStage('PRE_WARNING')}
-        >
-          <Text style={styles.tabText}>🟡 PRE-WARNING</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, selectedStage === 'CLEAR_AREA' && styles.tabBtnActiveClear]}
-          onPress={() => setSelectedStage('CLEAR_AREA')}
-        >
-          <Text style={styles.tabText}>🟠 CLEAR AREA</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, selectedStage === 'DANGER' && styles.tabBtnActiveDanger]}
-          onPress={() => setSelectedStage('DANGER')}
-        >
-          <Text style={styles.tabText}>🔴 DANGER</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Select Recipient Group */}
-      <Text style={styles.sectionTitle}>2. GROUP (SAVED IN THE LOG)</Text>
-      <View style={styles.groupGrid}>
         {[
-          { key: 'ALL_RECIPIENTS', label: '👥 ALL CONTACTS (Tiers 1-3)' },
-          { key: 'TIER_1_ENGINEERS', label: '👷 TIER 1: Duty Engineers' },
-          { key: 'DMC_CALL_CENTER', label: '🏛️ TIER 2: DMC Colombo & HQ' },
-          { key: 'COMMUNITY_LEADERS', label: '📢 TIER 3: Grama Niladhari' }
-        ].map((g) => (
-          <TouchableOpacity
-            key={g.key}
-            style={[styles.groupTile, selectedGroup === g.key && styles.groupTileActive]}
-            onPress={() => setSelectedGroup(g.key)}
-          >
-            <Text
-              style={[styles.groupTileText, selectedGroup === g.key && styles.groupTileTextActive]}
-            >
-              {g.label}
-            </Text>
+          ['PRE_WARNING', '🟡', 'Pre-warning', styles.tabBtnActiveWarn],
+          ['CLEAR_AREA', '🟠', 'Clear area', styles.tabBtnActiveClear],
+          ['DANGER', '🔴', 'Danger', styles.tabBtnActiveDanger],
+          ['NORMAL', '🟢', 'All clear', { borderColor: '#34D399', backgroundColor: '#064E3B' }]
+        ].map(([stage, icon, label, active]) => (
+          <TouchableOpacity key={stage} style={[styles.tabBtn, selectedStage === stage && active]} onPress={() => setSelectedStage(stage)}>
+            <Text style={{ fontSize: 14 }}>{icon}</Text>
+            <Text style={[styles.tabText, { textAlign: 'center' }]}>{label}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
       {/* Message Preview Box */}
-      <Text style={styles.sectionTitle}>3. MESSAGE FOR THE PUBLIC APP & LOG</Text>
+      <Text style={styles.sectionTitle}>2. MESSAGE</Text>
       <View style={styles.previewCard}>
         <Text style={styles.previewContent}>{finalMessage}</Text>
         <View style={styles.charCountRow}>
           <Text style={styles.charCountText}>
-            Length: {finalMessage.length} chars (
-            {Math.ceil(finalMessage.length / 160)} GSM SMS segment)
+            {finalMessage.length} characters
           </Text>
-          <Text style={styles.carrierNote}>Public alert + log</Text>
+          <Text style={styles.carrierNote}>Public app</Text>
         </View>
       </View>
 
       {/* Optional Field Notes */}
-      <Text style={styles.fieldLabel}>Operator Field Note (Optional appendix):</Text>
+      <Text style={styles.fieldLabel}>Add a note (optional):</Text>
       <TextInput
         style={styles.notesInput}
-        placeholder="e.g. Sluice gate 1 clearance underway by irrigation squad"
+        placeholder="e.g. The low bridge is closed"
         placeholderTextColor="#64748B"
         value={customNotes}
         onChangeText={setCustomNotes}
@@ -237,10 +178,10 @@ export default function AlertsSMSScreen({ operatorUser, onBack }) {
 
       {/* Safety Hold-to-Confirm Broadcast Button */}
       <HoldButton
-        title={`📡 SEND ${selectedStage.replace('_', ' ')} ALERT`}
-        subtitle="Public app alert + ESP32 SMS to all contacts"
+        title={`SEND ${selectedStage === 'NORMAL' ? 'ALL CLEAR' : selectedStage.replace('_', ' ')}`}
+        subtitle={sendsSms ? 'Hold. Public app and SMS to contacts' : 'Hold. Public app only'}
         confirmColor={selectedStage === 'DANGER' ? '#EF4444' : '#F59E0B'}
-        onConfirm={handleDispatchSms}
+        onConfirm={handleSend}
         disabled={isSending}
       />
 
@@ -248,13 +189,13 @@ export default function AlertsSMSScreen({ operatorUser, onBack }) {
       <Text style={[styles.sectionTitle, { marginTop: 20 }]}>RECENT SMS REQUESTS</Text>
       <View style={styles.queueCard}>
         {smsQueue.length === 0 && (
-          <Text style={styles.queueSnippet}>No SMS requests yet.</Text>
+          <Text style={[styles.queueSnippet, { padding: 12 }]}>No SMS requests yet.</Text>
         )}
         {smsQueue.map((job) => (
           <View key={job.id} style={styles.queueRow}>
             <View style={styles.queueMain}>
               <View style={styles.queueHeader}>
-                <Text style={styles.queueGroup}>{job.group}</Text>
+                <Text style={styles.queueGroup}>Pre-warning SMS</Text>
                 <Text style={styles.queueTime}>{job.createdAt}</Text>
               </View>
               <Text style={styles.queueSnippet} numberOfLines={2}>

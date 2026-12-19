@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard-test-data",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/dashboard_mock/server.js"],
+      "port": 4100
+    }
+  ]
+}

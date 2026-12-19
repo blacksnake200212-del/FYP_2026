@@ -22,7 +22,6 @@ const state = {
   freeboardM: DAM_TOTAL_HEIGHT_M,
   gatePercent: 0,
   controlMode: 'AUTO',
-  commandGraceUntil: 0,
   alertState: 'NORMAL',
   alertCode: 0,
   sensor1Dist: -1.0,
@@ -81,25 +80,17 @@ let packetCount = 0;
 // history fetch all deliver the same row, which previously added duplicate chart points,
 // inflated the packet counter and re-posted the same row to Google Sheets every 3 seconds.
 let lastProcessedRowKey = null;
-let lastSupabasePacketAt = 0;
-let lastDataFromMqtt = false; // true when the newest packet came from the public MQTT broker
 
-// FIX: the firmware now ignores commands on the public MQTT broker by default
-// (MQTT_ACCEPT_COMMANDS 0 in config.h), because anyone can publish to broker.emqx.io.
-// Commands go through the Supabase commands table only. Set this to true ONLY if you also set
-// MQTT_ACCEPT_COMMANDS to 1 in the firmware.
-const MQTT_COMMANDS_ENABLED = false;
+// The dashboard shows readings from Supabase only. It used to accept telemetry from a public MQTT
+// broker as well, but anyone can publish there, so a stranger could have put a false water level here.
 
 // Parse hardware packet into state
 function processTelemetryRow(row, options = {}) {
   if (!row) return;
 
-  const isMqttSource = Boolean(options.fromMqtt);
-  const rowKey = !isMqttSource
-    ? (row.id !== undefined && row.id !== null
-        ? `id:${row.id}`
-        : (row.created_at ? `ts:${row.created_at}` : null))
-    : null;
+  const rowKey = row.id !== undefined && row.id !== null
+    ? `id:${row.id}`
+    : (row.created_at ? `ts:${row.created_at}` : null);
 
   if (rowKey && rowKey === lastProcessedRowKey) {
     return; // Ignore identical cached DB rows from the 3s polling fallback
@@ -108,13 +99,13 @@ function processTelemetryRow(row, options = {}) {
     lastProcessedRowKey = rowKey;
   }
 
+  // The poll and the realtime channel can deliver rows out of order; never go back to an older one.
+  const rowTime = new Date(row.created_at || Date.now());
+  if (state.lastPacketTime && rowTime < state.lastPacketTime) return;
+
   packetCount++;
   state.hasRealData = true;
-  state.lastPacketTime = new Date(row.created_at || Date.now());
-  if (!isMqttSource && (Date.now() - state.lastPacketTime.getTime()) <= 30000) {
-    lastSupabasePacketAt = Date.now();
-  }
-  lastDataFromMqtt = isMqttSource;
+  state.lastPacketTime = rowTime;
 
   // Extract water level
   const pct = row.level_pct !== undefined && row.level_pct !== null
@@ -124,8 +115,8 @@ function processTelemetryRow(row, options = {}) {
   state.depthM = parseFloat(((state.waterLevelPct / 100.0) * DAM_TOTAL_HEIGHT_M).toFixed(2));
   state.freeboardM = parseFloat(Math.max(0, DAM_TOTAL_HEIGHT_M - state.depthM).toFixed(2));
 
-  // Extract distances (preserve prior DB values when compact MQTT payload omits them)
-  if (!isMqttSource || row.distance_1 !== undefined || row.sensor_1_dist !== undefined) {
+  // Extract distances
+  {
     state.sensor1Dist = row.distance_1 !== undefined && row.distance_1 !== null
       ? parseFloat(row.distance_1)
       : (row.sensor_1_dist !== undefined ? parseFloat(row.sensor_1_dist) : -1.0);
@@ -147,11 +138,11 @@ function processTelemetryRow(row, options = {}) {
   if (rawTemp !== undefined) {
     const t = rawTemp === null ? NaN : parseFloat(rawTemp);
     state.temperatureC = Number.isFinite(t) ? t : 0.0;
-  } else if (!isMqttSource) {
+  } else {
     state.temperatureC = 0.0;
   }
 
-  if (!isMqttSource || row.humidity !== undefined || row.humidity_pct !== undefined) {
+  {
     const rawHum = row.humidity !== undefined && row.humidity !== null ? row.humidity : row.humidity_pct;
     const h = rawHum === undefined || rawHum === null ? NaN : parseFloat(rawHum);
     state.humidityPct = Number.isFinite(h) ? h : 0.0;
@@ -166,13 +157,7 @@ function processTelemetryRow(row, options = {}) {
   
   const modeMap = ['AUTO', 'MANUAL', 'EMERGENCY_STOP'];
   const rawMode = row.control_mode !== undefined ? row.control_mode : row.mode;
-  const incomingMode = rawMode !== undefined ? (modeMap[rawMode] || 'AUTO') : 'AUTO';
-  const now = Date.now();
-  // Protect against telemetry race conditions overriding manual commands (5s lock)
-  if (!state.commandGraceUntil || now > state.commandGraceUntil || incomingMode === state.controlMode) {
-    state.controlMode = incomingMode;
-    state.commandGraceUntil = 0;
-  }
+  state.controlMode = rawMode !== undefined ? (modeMap[rawMode] || 'AUTO') : 'AUTO';
 
   const rawAlert = row.alert_state !== undefined ? row.alert_state : row.state;
   state.alertCode = rawAlert !== undefined ? parseInt(rawAlert, 10) : 0;
@@ -196,9 +181,14 @@ function processTelemetryRow(row, options = {}) {
   renderUI(row);
 
   // Real-time Google Sheets stream forwarder (only for full Supabase DB packets)
-  if (!isMqttSource) {
-    triggerGoogleSheetsAutoSync(row);
-  }
+  triggerGoogleSheetsAutoSync(row);
+}
+
+function setNodeStatus(isOnline) {
+  const pill = document.getElementById('node-status');
+  if (!pill) return;
+  pill.className = `sensor-state-pill ${isOnline ? 'ok' : 'fault'}`;
+  pill.textContent = isOnline ? 'ACTIVE' : 'OFFLINE';
 }
 
 // FIX: both ultrasonic sensors timing out means the level reading is not real.
@@ -218,56 +208,53 @@ function renderUI(rawRow) {
   // 1. Sync Status Badge (Strictly checks real hardware presence)
   if (isOnline) {
     el.syncBadge.className = 'status-badge live';
-    // MQTT packets come from a public broker and are not checked, so say where the data came from.
-    el.syncText.textContent = lastDataFromMqtt
-      ? `🟢 LIVE via MQTT (unverified): ${timeStr}`
-      : `🟢 LIVE: ${timeStr}`;
+    el.syncText.textContent = `LIVE ${timeStr}`;
   } else {
     const ageSec = Math.round(packetAgeMs / 1000);
     const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.round(ageSec / 60)}m ago`;
     el.syncBadge.className = 'status-badge offline';
-    el.syncText.textContent = state.hasRealData ? `🔴 OFFLINE (${ageStr})` : `🔴 DISCONNECTED (Awaiting Node)`;
+    el.syncText.textContent = state.hasRealData ? `OFFLINE (${ageStr})` : 'WAITING FOR NODE';
   }
 
   // 2. Alert Banner State
   if (!isOnline) {
     el.alertBanner.className = 'alert-banner pre-warning';
     el.alertIcon.textContent = '🔌';
-    el.alertTitle.textContent = 'HARDWARE NODE DISCONNECTED';
+    el.alertTitle.textContent = 'Dam node offline';
     el.alertSubtitle.textContent = state.hasRealData
-      ? `Node SDAS-NODE-01 is currently offline (last packet at ${timeStr}). Power on ESP32 & connect hotspot to resume live feed.`
+      ? `Last reading at ${timeStr}. The values below are old. Check the node's power and Wi-Fi.`
       : 'Waiting for initial telemetry packet from SDAS-NODE-01...';
   } else {
     const alertConfig = {
       NORMAL: {
         class: 'alert-banner normal',
         icon: '🛡️',
-        title: 'Normal Reservoir Buffer',
-        sub: 'All sensor nodes nominal. Safe downstream conditions.'
+        title: 'Normal',
+        sub: 'Water level is below 60%. The gate stays closed.'
       },
       PRE_WARNING: {
         class: 'alert-banner pre-warning',
         icon: '⚠️',
-        title: 'Stage 1: Pre-Warning (Capacity > 60%)',
-        sub: 'Water level rising. Sluice gate mechanisms on active standby.'
+        title: 'Pre-warning: above 60%',
+        sub: 'Water is rising. Inform operators and contacts; the gate stays closed.'
       },
       CLEAR_AREA: {
         class: 'alert-banner clear-area',
         icon: '📢',
-        title: 'Stage 2: Clear Area Advisory (Capacity > 80%)',
-        sub: 'Siren sounded. Automated 20% sluice gate relief discharge initiated.'
+        title: 'Clear area: above 80%',
+        sub: 'In automatic mode the gate opens to 20%. People must leave the river banks.'
       },
       DANGER: {
         class: 'alert-banner danger',
         icon: '🚨',
-        title: 'Stage 3: Critical Flood Danger (Capacity > 85%)',
-        sub: 'Emergency relief gate open to 50%. Immediate riverbank evacuation.'
+        title: 'Danger: above 85%',
+        sub: 'In automatic mode the gate opens to 50%. Evacuate the river banks now.'
       },
       MAINTENANCE: {
-        class: 'alert-banner normal',
+        class: 'alert-banner pre-warning',
         icon: '🔧',
-        title: 'Hardware Fault / Calibration Mode',
-        sub: 'Ultrasonic echo mismatch or signal timeout detected.'
+        title: 'Sensor fault',
+        sub: 'The water level may be wrong: the sensors disagree or give no echo.'
       }
     };
 
@@ -306,14 +293,16 @@ function renderUI(rawRow) {
   // Metric numbers
   el.valDepth.textContent = `${state.depthM.toFixed(2)} m`;
   el.valFreeboard.textContent = `${state.freeboardM.toFixed(2)} m`;
-  const volumeEstimate = ((state.waterLevelPct / 100.0) * 115).toFixed(1);
-  el.valVolume.textContent = `${volumeEstimate} MCM`;
+  // Distance to the next alert stage. (This tile used to show a volume from an unsourced capacity.)
+  const next = [[60, 'pre-warning'], [80, 'clear area'], [85, 'danger']].find(([t]) => state.waterLevelPct < t);
+  el.valVolume.textContent = next ? `${(next[0] - state.waterLevelPct).toFixed(1)}%` : 'Over 85%';
+  document.getElementById('val-next-label').textContent = next ? `to ${next[1]}` : 'danger level';
 
   // 4. Reservoir Tank Graphic
   el.tankWater.style.height = `${state.waterLevelPct}%`;
   el.tankPctLabel.textContent = isOnline
-    ? `${state.waterLevelPct.toFixed(1)}% Elevation`
-    : `${state.waterLevelPct.toFixed(1)}% (Offline Snapshot)`;
+    ? `${state.waterLevelPct.toFixed(1)}% full`
+    : `${state.waterLevelPct.toFixed(1)}% (last known)`;
 
   // 5. Actuator & Sluice Gate
   el.gatePercentVal.textContent = `${state.gatePercent}%`;
@@ -398,10 +387,11 @@ function renderUI(rawRow) {
   const ageSec = Math.round(packetAgeMs / 1000);
   el.nodeLatency.textContent = isOnline ? `${Math.max(1, ageSec)}s ago` : `Offline (${ageSec}s ago)`;
   el.nodeCard.className = isOnline ? 'sensor-card active' : 'sensor-card fault';
+  setNodeStatus(isOnline);
 
   // 10. Raw JSON Inspector
   const rawDisplay = {
-    hardware_status: isOnline ? 'CONNECTED_STREAMING' : 'OFFLINE_DISCONNECTED',
+    hardware_status: isOnline ? 'ONLINE' : 'OFFLINE',
     hardware_node: 'SDAS-NODE-01',
     packet_age_seconds: isFinite(ageSec) ? ageSec : null,
     ultrasonic_sensor_1_cm: state.sensor1Dist,
@@ -437,7 +427,7 @@ function updateHardwareWatchdog() {
     const ageSec = Math.round(packetAgeMs / 1000);
     const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.round(ageSec / 60)}m ago`;
     el.syncBadge.className = 'status-badge offline';
-    el.syncText.textContent = `🔴 OFFLINE (${ageStr})`;
+    el.syncText.textContent = `OFFLINE (${ageStr})`;
     el.nodeLatency.textContent = `Offline (${ageStr})`;
 
     el.s1Status.className = 'sensor-state-pill fault';
@@ -453,11 +443,12 @@ function updateHardwareWatchdog() {
     el.dhtCard.className = 'sensor-card fault';
 
     el.nodeCard.className = 'sensor-card fault';
+    setNodeStatus(false);
 
     el.alertBanner.className = 'alert-banner pre-warning';
     el.alertIcon.textContent = '🔌';
-    el.alertTitle.textContent = 'HARDWARE NODE DISCONNECTED';
-    el.alertSubtitle.textContent = `Node SDAS-NODE-01 last transmitted telemetry at ${timeStr} (${ageStr}). Power on ESP32 & connect hotspot.`;
+    el.alertTitle.textContent = 'Dam node offline';
+    el.alertSubtitle.textContent = `Last reading at ${timeStr} (${ageStr}). The values below are old. Check the node's power and Wi-Fi.`;
   }
 }
 
@@ -603,7 +594,7 @@ if (el.btnRefresh) {
     el.btnRefresh.textContent = '⏳ Syncing...';
     fetchLatestHardwareReading().finally(() => {
       setTimeout(() => {
-        el.btnRefresh.textContent = '🔄 Refresh Telemetry';
+        el.btnRefresh.textContent = '🔄 Refresh';
       }, 500);
     });
   });
@@ -626,157 +617,20 @@ const operatorSession = {
   role: 'VIEWER'
 };
 
-// Registered Emergency Contacts (Firmware designated baseline)
-const DEFAULT_CONTACTS = [
-  { id: 'c-01', name: 'District Secretariat & DMC', phone: '+94740099235', role: 'DISTRICT_SECRETARIAT', isDefault: true },
-  { id: 'c-02', name: 'Disaster Management Field Unit', phone: '+94778364925', role: 'OFFICER', isDefault: true },
-  { id: 'c-03', name: 'Police Emergency Operations', phone: '+94712833936', role: 'POLICE', isDefault: true },
-  { id: 'c-04', name: 'Fire & Rescue Service Command', phone: '+94781099235', role: 'FIRE_RESCUE', isDefault: true }
-];
-
-let contactsList = [...DEFAULT_CONTACTS];
-
-// Multi-Broker Resilient MQTT WebSocket Client (EMQX Primary with HiveMQ Fallback)
-let pahoMqttClient = null;
-let isMqttConnected = false;
-
-const MQTT_BROKERS = [
-  { name: 'EMQX', host: 'broker.emqx.io', portWs: 8083, portWss: 8084, path: '/mqtt' },
-  { name: 'HiveMQ', host: 'broker.hivemq.com', portWs: 8000, portWss: 8884, path: '/mqtt' }
-];
-let activeBrokerIndex = 0;
-
-function updateMqttStatusPill(status, details) {
-  const pill = document.getElementById('mqtt-status-pill');
-  const label = document.getElementById('mqtt-status-label');
-  if (!pill || !label) return;
-
-  if (status === 'online') {
-    pill.className = 'operator-badge mqtt-online';
-    label.textContent = `🟢 MQTT: ${details || 'Online'}`;
-    pill.title = 'Sub-second MQTT link active. Click to reconnect.';
-  } else if (status === 'connecting') {
-    pill.className = 'operator-badge mqtt-connecting';
-    label.textContent = `🟡 MQTT: ${details || 'Connecting...'}`;
-    pill.title = 'Connecting to MQTT broker. Click to retry.';
-  } else {
-    pill.className = 'operator-badge mqtt-offline';
-    label.textContent = `⚪ MQTT: ${details || 'Cloud Sync Active'}`;
-    pill.title = 'MQTT direct offline. Commands will execute via Supabase Cloud Sync. Click to retry.';
-  }
-}
-
-let mqttRetryTimer = null;
-
-function scheduleMqttRetry(delayMs) {
-  // FIX: onConnectionLost/onFailure and the manual reconnect click each started their own
-  // setTimeout chain, so several reconnect loops (and clients) could run at once.
-  if (mqttRetryTimer) clearTimeout(mqttRetryTimer);
-  mqttRetryTimer = setTimeout(() => {
-    mqttRetryTimer = null;
-    initMqttWebSocket();
-  }, delayMs);
-}
-
-function initMqttWebSocket() {
-  if (mqttRetryTimer) {
-    clearTimeout(mqttRetryTimer);
-    mqttRetryTimer = null;
-  }
-  // Close any previous client before creating a new one
-  if (pahoMqttClient) {
-    try {
-      pahoMqttClient.onConnectionLost = () => {};
-      if (pahoMqttClient.isConnected()) pahoMqttClient.disconnect();
-    } catch (e) {}
-    pahoMqttClient = null;
-    isMqttConnected = false;
-  }
-
-  if (typeof Paho === 'undefined' || !Paho.MQTT) {
-    console.warn('[MQTT WebSocket] Paho library not loaded, using Supabase Cloud Sync.');
-    updateMqttStatusPill('offline', 'Using Cloud Sync');
-    return;
-  }
-
-  const broker = MQTT_BROKERS[activeBrokerIndex];
-  const isHttps = window.location.protocol === 'https:';
-  const brokerHost = broker.host;
-  const brokerPort = isHttps ? broker.portWss : broker.portWs;
-  const path = broker.path;
-  const clientId = 'SDAS_Web_' + Math.random().toString(16).substring(2, 10);
-
-  updateMqttStatusPill('connecting', `${broker.name}...`);
-
-  try {
-    pahoMqttClient = new Paho.MQTT.Client(brokerHost, Number(brokerPort), path, clientId);
-
-    pahoMqttClient.onConnectionLost = (responseObject) => {
-      console.warn(`[MQTT] Connection lost (${broker.name}):`, responseObject.errorMessage);
-      isMqttConnected = false;
-      updateMqttStatusPill('offline', 'Reconnecting...');
-      // Switch to alternative broker on disconnect
-      activeBrokerIndex = (activeBrokerIndex + 1) % MQTT_BROKERS.length;
-      scheduleMqttRetry(5000);
-    };
-
-    pahoMqttClient.onMessageArrived = (message) => {
-      console.log(`[MQTT] Incoming on ${message.destinationName}:`, message.payloadString);
-      if (message.destinationName === 'dam/puttalam/telemetry') {
-        try {
-          const data = JSON.parse(message.payloadString);
-          // Use MQTT telemetry whenever Supabase DB hasn't delivered a fresher row in the last 6.5s
-          if (Date.now() - lastSupabasePacketAt > 6500) {
-            processTelemetryRow({
-              ...data,
-              created_at: new Date().toISOString(),
-              source: 'MQTT_LIVE'
-            }, { fromMqtt: true });
-          }
-        } catch (err) {
-          console.warn('[MQTT Telemetry Parse Error]:', err.message);
-        }
-      }
-    };
-
-    pahoMqttClient.connect({
-      useSSL: isHttps,
-      timeout: 10, // 10-second resilient handshake
-      keepAliveInterval: 30,
-      cleanSession: true,
-      onSuccess: () => {
-        console.log(`[MQTT WebSocket] Connected to ${broker.name} (${brokerHost}:${brokerPort})!`);
-        isMqttConnected = true;
-        updateMqttStatusPill('online', broker.name);
-        try {
-          pahoMqttClient.subscribe('dam/puttalam/commands');
-          pahoMqttClient.subscribe('dam/puttalam/telemetry');
-        } catch (e) {}
-      },
-      onFailure: (err) => {
-        console.warn(`[MQTT WebSocket] ${broker.name} failed:`, err.errorMessage || err);
-        isMqttConnected = false;
-        updateMqttStatusPill('offline', 'Cloud Sync Active');
-        // Try next candidate broker
-        activeBrokerIndex = (activeBrokerIndex + 1) % MQTT_BROKERS.length;
-        scheduleMqttRetry(6000);
-      }
-    });
-  } catch (err) {
-    console.warn('[MQTT WebSocket] Init exception:', err.message);
-    updateMqttStatusPill('offline', 'Cloud Sync Active');
-  }
-}
+// Emergency contacts come only from the Supabase contacts table (operators only). Phone numbers are
+// personal data, so none are written in this public page any more.
+let contactsList = [];
 
 // Initialize Supabase Auth & Session Listener
 async function initSupabaseAuth() {
   if (!supabaseClient) return;
 
   // 1. Listen for real-time auth changes (Sign-In, Sign-Out, Token Refresh)
-  supabaseClient.auth.onAuthStateChange(async (event, session) => {
-    console.log('[Supabase Auth Event]:', event);
+  // The profile query runs after the callback returns: supabase-js holds its auth lock during the
+  // callback, so a query awaited inside it can hang.
+  supabaseClient.auth.onAuthStateChange((event, session) => {
     if (session?.user) {
-      await applyAuthenticatedUser(session.user);
+      if (operatorSession.id !== session.user.id) setTimeout(() => applyAuthenticatedUser(session.user), 0);
     } else if (event === 'SIGNED_OUT') {
       applyLoggedOutState();
     }
@@ -838,7 +692,8 @@ async function applyAuthenticatedUser(user) {
 
   updateOperatorUiState();
   closeAuthModal();
-  loadEmergencyContacts(); // reload with the operator's permissions
+  loadEmergencyContacts();
+  document.dispatchEvent(new CustomEvent('sdas:auth'));
   return true;
 }
 
@@ -853,39 +708,30 @@ function applyLoggedOutState() {
   sessionStorage.removeItem('sdas_operator_auth');
   sessionStorage.removeItem('sdas_operator_name');
 
+  contactsList = [];
+  renderContactsTable();
   updateOperatorUiState();
-  showCommandFeedback('🔒 Operator Console Locked. Signed out of Supabase.', 'waiting');
+  showCommandFeedback('Signed out.', 'waiting');
+  document.dispatchEvent(new CustomEvent('sdas:auth'));
 }
 
-// Update UI elements based on authorization status
+// Update UI elements based on authorization status. Sections marked .operator-only / .guest-only
+// follow the is-operator class on <body>.
 function updateOperatorUiState() {
   const authStatus = document.getElementById('operator-auth-status');
   const authLabel = document.getElementById('operator-auth-label');
   const btnToggleAuth = document.getElementById('btn-toggle-auth');
-  const btnAddOperator = document.getElementById('btn-add-operator-modal');
-  const lockOverlay = document.getElementById('operator-lock-overlay');
+  const ok = operatorSession.isAuthorized;
 
-  if (operatorSession.isAuthorized) {
-    if (authStatus) authStatus.className = 'operator-badge authorized';
-    if (authLabel) {
-      const emailDisplay = operatorSession.email ? `(${operatorSession.email})` : '';
-      authLabel.innerHTML = `🟢 <b>${escapeHtml(operatorSession.fullName)}</b> <span style="font-size: 10px; opacity: 0.85;">${escapeHtml(emailDisplay)}</span> &bull; [${escapeHtml(operatorSession.role)}]`;
-    }
-    if (btnToggleAuth) {
-      btnToggleAuth.textContent = '🔒 Sign Out';
-      btnToggleAuth.className = 'btn-auth-toggle unlocked';
-    }
-    if (btnAddOperator) btnAddOperator.style.display = 'inline-flex';
-    if (lockOverlay) lockOverlay.style.display = 'none';
-  } else {
-    if (authStatus) authStatus.className = 'operator-badge locked';
-    if (authLabel) authLabel.textContent = '🔒 ACCESS LOCKED (Read-Only Mode)';
-    if (btnToggleAuth) {
-      btnToggleAuth.textContent = '🔐 Operator Login';
-      btnToggleAuth.className = 'btn-auth-toggle';
-    }
-    if (btnAddOperator) btnAddOperator.style.display = 'none';
-    if (lockOverlay) lockOverlay.style.display = 'flex';
+  document.body.classList.toggle('is-operator', ok);
+  if (authStatus) {
+    authStatus.className = `operator-badge ${ok ? 'authorized' : 'locked'}`;
+    authStatus.title = ok ? (operatorSession.email || '') : 'Sign in to control the gate';
+  }
+  if (authLabel) authLabel.textContent = ok ? `${operatorSession.fullName} (${operatorSession.role})` : 'View only';
+  if (btnToggleAuth) {
+    btnToggleAuth.textContent = ok ? 'Sign out' : '🔐 Operator Login';
+    btnToggleAuth.className = ok ? 'btn-auth-toggle unlocked' : 'btn-auth-toggle';
   }
 }
 
@@ -946,7 +792,7 @@ async function handleSupabaseSignIn(email, password) {
 
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.textContent = '⏳ Authenticating...';
+    submitBtn.textContent = 'Signing in...';
   }
 
   try {
@@ -970,7 +816,7 @@ async function handleSupabaseSignIn(email, password) {
     }
 
     if (data?.user && await applyAuthenticatedUser(data.user)) {
-      showCommandFeedback(`✅ Successfully authenticated as ${operatorSession.fullName} via Supabase Auth!`, 'success');
+      showCommandFeedback(`Signed in as ${operatorSession.fullName}.`, 'success');
     }
   } catch (err) {
     if (errBox) {
@@ -980,7 +826,7 @@ async function handleSupabaseSignIn(email, password) {
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = '🚀 Sign In with Supabase';
+      submitBtn.textContent = 'Sign in';
     }
   }
 }
@@ -1011,7 +857,7 @@ async function handleSupabaseSignUp(fullName, email, password) {
 
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.textContent = '⏳ Registering in Supabase...';
+    submitBtn.textContent = 'Sending request...';
   }
 
   try {
@@ -1051,7 +897,7 @@ async function handleSupabaseSignUp(fullName, email, password) {
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = '➕ Register Operator in Supabase';
+      submitBtn.textContent = 'Request account';
     }
   }
 }
@@ -1071,6 +917,13 @@ function showCommandFeedback(msg, type = 'waiting') {
   const box = document.getElementById('cmd-feedback-box');
   const text = document.getElementById('cmd-feedback-text');
   const icon = document.getElementById('cmd-feedback-icon');
+  // The same line is shown on the Contacts and System pages, where commands can also be sent.
+  const contactsBox = document.getElementById('contacts-feedback');
+  const contactsText = document.getElementById('contacts-feedback-text');
+  const systemText = document.getElementById('system-feedback');
+  if (contactsBox) contactsBox.className = `cmd-feedback-box ${type}`;
+  if (contactsText) contactsText.textContent = msg;
+  if (systemText) systemText.textContent = msg;
   if (!box || !text) return;
 
   box.className = `cmd-feedback-box ${type}`;
@@ -1085,139 +938,47 @@ function showCommandFeedback(msg, type = 'waiting') {
   }
 }
 
-// Command Dispatch: Dual Dispatch (MQTT WebSocket + Supabase commands table)
-// Returns { mqttSuccess, supabaseSuccess } so callers can report the real outcome.
+// Puts a command in the Supabase commands table. The dam node reads that table about every 5 s.
+// Returns { ok, id, expiresAt }. ok means "queued", NOT "done": console.js follows the row and
+// reports the real result, and the gate and mode on screen change only when a new reading says so.
 async function dispatchGateCommand(cmdType, targetPct = 0, extraParams = {}) {
   if (!operatorSession.isAuthorized) {
     openAuthModal();
-    return { mqttSuccess: false, supabaseSuccess: false };
+    return { ok: false };
   }
 
-  // Safety clamp check (hard-limit 50%)
-  const clampedPct = Math.max(0, Math.min(50, targetPct));
-  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  showCommandFeedback(`⏳ Dispatching '${cmdType}' (${clampedPct}%) to hardware...`, 'waiting');
+  const clampedPct = Math.max(0, Math.min(50, targetPct)); // 50% hard limit
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  showCommandFeedback(`Sending ${cmdType}...`, 'waiting');
 
-  let mqttSuccess = false;
-  let supabaseSuccess = false;
-
-  // 1. Send via HiveMQ MQTT WebSocket (Instant hardware reaction on ESP32)
-  if (MQTT_COMMANDS_ENABLED && pahoMqttClient && isMqttConnected) {
-    try {
-      // Test SMS: send "TEST_SMS" / "TEST_SMS:+94..." so the firmware sends a test text, not a
-      // real flood pre-warning to everyone (firmware fix in network_telemetry.cpp).
-      let mqttPayload = cmdType;
-      if (cmdType === 'PREWARN_SMS' && extraParams.test_only) {
-        mqttPayload = extraParams.target_phone ? `TEST_SMS:${extraParams.target_phone}` : 'TEST_SMS';
-      }
-      const msg = new Paho.MQTT.Message(mqttPayload);
-      msg.destinationName = 'dam/puttalam/commands';
-      msg.qos = 1;
-      pahoMqttClient.send(msg);
-      mqttSuccess = true;
-    } catch (e) {
-      console.warn('[MQTT Dispatch] Send failed:', e.message);
-    }
-  }
-
-  // 2. Insert into Supabase commands table for cloud audit trail & mobile app sync
   try {
-    // FIX: issued_by has a foreign key to auth.users. The Master-PIN session used the fake id
-    // 00000000-...-0001, which does not exist in auth.users, so every PIN-session insert
-    // failed. Only send a real Supabase user id.
-    const payload = {
+    if (!supabaseClient) throw new Error('database library did not load');
+    const { data, error } = await supabaseClient.from('commands').insert({
       schema_version: 1,
       type: cmdType,
-      issued_by: operatorSession.user ? operatorSession.user.id : null,
+      issued_by: operatorSession.id,
       params: {
         operator: operatorSession.fullName,
         operator_email: operatorSession.email,
         operator_role: operatorSession.role,
         target_percent: clampedPct,
-        issued_via: 'SDAS Web Console (Supabase Authenticated)',
+        issued_via: 'SDAS Web Dashboard',
         timestamp: new Date().toISOString(),
         ...extraParams
       },
       status: 'PENDING',
-      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString()
-    };
+      expires_at: expiresAt
+    }).select('id, status, type, created_at, expires_at');
+    if (error) throw error;
 
-    if (supabaseClient) {
-      // FIX: insert through the Supabase client so the signed-in operator's JWT is sent
-      // (the old raw fetch always used the anon key, so RLS could never tell who issued it).
-      const { error } = await supabaseClient.from('commands').insert(payload);
-      if (error) {
-        console.warn('[Supabase Commands] Insert error:', error.message);
-      } else {
-        supabaseSuccess = true;
-      }
-    } else {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/commands`, {
-        method: 'POST',
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': `Bearer ${SUPABASE_KEY}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'return=minimal'
-        },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) supabaseSuccess = true;
-      else console.warn('[Supabase Commands] HTTP Error:', res.status, await res.text());
-    }
+    const row = Array.isArray(data) ? data[0] : data;
+    showCommandFeedback(`${cmdType} queued. Waiting for the dam node to confirm...`, 'waiting');
+    document.dispatchEvent(new CustomEvent('sdas:command', { detail: row }));
+    return { ok: true, id: row?.id, expiresAt };
   } catch (err) {
-    console.warn('[Supabase Commands] Insert failed:', err.message);
+    showCommandFeedback(`${cmdType} was NOT sent: ${err.message}`, 'error');
+    return { ok: false, error: err.message };
   }
-
-  // Construct status report
-  // FIX: showCommandFeedback uses textContent, so '&bull;' was shown literally. Also it always
-  // reported 'success' even when both channels failed.
-  const mqttLabel = !MQTT_COMMANDS_ENABLED
-    ? 'node picks it up within ~5 s'
-    : (mqttSuccess ? '⚡ MQTT Sent' : '⚠️ Direct MQTT Offline');
-  const dbLabel = supabaseSuccess ? '☁️ Logged to Supabase' : '❌ Supabase insert FAILED (see browser console)';
-  const outcome = (mqttSuccess || supabaseSuccess) ? 'success' : 'error';
-  showCommandFeedback(`[${timeStr}] Command '${cmdType}' (${clampedPct}%) • ${dbLabel} • ${mqttLabel}`, outcome);
-
-  if (!mqttSuccess && !supabaseSuccess) {
-    return { mqttSuccess, supabaseSuccess }; // nothing was sent, do not fake a mode change
-  }
-
-  // Optimistically update local control mode and lock against stale telemetry (6s lock)
-  state.commandGraceUntil = Date.now() + 6000;
-  if (cmdType === 'AUTO') {
-    state.controlMode = 'AUTO';
-  } else if (cmdType === 'ESTOP') {
-    state.controlMode = 'EMERGENCY_STOP';
-  } else if (['MANUAL', 'OPEN', 'OPEN_20', 'OPEN_50', 'CLOSE'].includes(cmdType)) {
-    state.controlMode = 'MANUAL';
-  }
-  const opGateMode = document.getElementById('op-gate-mode');
-  if (opGateMode) {
-    if (state.controlMode === 'AUTO') {
-      opGateMode.innerHTML = `<span style="color:#34D399; font-weight:800;">🟢 AUTO</span>`;
-    } else if (state.controlMode === 'MANUAL') {
-      opGateMode.innerHTML = `<span style="color:#FBBF24; font-weight:800;">🟡 MANUAL</span>`;
-    } else {
-      opGateMode.innerHTML = `<span style="color:#EF4444; font-weight:800;">🛑 ESTOP</span>`;
-    }
-  }
-  const btnAutoMode = document.getElementById('btn-cmd-auto');
-  const btnManualMode = document.getElementById('btn-cmd-manual');
-  if (btnAutoMode && btnManualMode) {
-    if (state.controlMode === 'AUTO') {
-      btnAutoMode.classList.add('active-mode');
-      btnManualMode.classList.remove('active-mode');
-    } else if (state.controlMode === 'MANUAL') {
-      btnManualMode.classList.add('active-mode');
-      btnAutoMode.classList.remove('active-mode');
-    } else {
-      btnAutoMode.classList.remove('active-mode');
-      btnManualMode.classList.remove('active-mode');
-    }
-  }
-
-  return { mqttSuccess, supabaseSuccess };
 }
 
 // Emergency Contacts Management
@@ -1240,52 +1001,28 @@ function formatPhoneDisplay(num) {
   return num;
 }
 
-// Load contacts from Supabase + localStorage
+// Load contacts from Supabase. Only operators may read them; everyone else sees an empty list.
 async function loadEmergencyContacts() {
-  // Load custom contacts from localStorage
-  try {
-    const saved = localStorage.getItem('sdas_custom_contacts');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        parsed.forEach(c => {
-          if (!contactsList.some(item => item.phone === c.phone)) {
-            contactsList.push(c);
-          }
-        });
-      }
-    }
-  } catch (e) {}
-
-  // Fetch from Supabase contacts table
-  // FIX: use the Supabase client so a signed-in operator's JWT is sent. Required once
-  // rls_hardening.sql stops anonymous visitors from reading phone numbers.
-  try {
-    const { data: dbContacts, error } = supabaseClient
-      ? await supabaseClient.from('contacts').select('*')
-      : { data: null, error: new Error('Supabase client not loaded') };
-    if (error) console.warn('[Contacts Load]', error.message);
-    if (!error) {
-      if (Array.isArray(dbContacts)) {
-        dbContacts.forEach(row => {
-          const rawPhone = row.phone_encrypted || row.phone_number || '';
-          const cleanPhone = rawPhone.replace(/^enc_aes256_/, '');
-          if (cleanPhone && !contactsList.some(c => c.phone === cleanPhone)) {
-            contactsList.push({
-              id: row.id,
-              name: row.name || 'Emergency Contact',
-              phone: cleanPhone,
-              role: row.role || 'OPERATOR',
-              isDefault: false
-            });
-          }
-        });
-      }
-    }
-  } catch (e) {
-    console.warn('[Contacts Load] Warning:', e.message);
+  try { localStorage.removeItem('sdas_custom_contacts'); } catch (e) {} // old browser copy of the numbers
+  if (!operatorSession.isAuthorized || !supabaseClient) {
+    contactsList = [];
+    renderContactsTable();
+    return;
   }
-
+  const { data, error } = await supabaseClient.from('contacts').select('*').order('created_at', { ascending: true });
+  if (error) {
+    showCommandFeedback(`Could not load contacts: ${error.message}`, 'error');
+    return;
+  }
+  contactsList = (data || [])
+    .map((row) => ({
+      id: row.id,
+      name: row.name || 'Emergency contact',
+      phone: (row.phone_encrypted || '').replace(/^enc_aes256_/, ''),
+      role: row.role || 'OPERATOR',
+      optedIn: row.opted_in !== false
+    }))
+    .filter((c) => c.phone);
   renderContactsTable();
 }
 
@@ -1296,7 +1033,11 @@ function renderContactsTable() {
   if (!tbody) return;
 
   tbody.innerHTML = '';
-  if (countBadge) countBadge.textContent = `${contactsList.length} Active Numbers`;
+  if (countBadge) countBadge.textContent = `${contactsList.length} number${contactsList.length === 1 ? '' : 's'}`;
+  if (!contactsList.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No contacts yet. Add the first number above.</td></tr>';
+    return;
+  }
 
   contactsList.forEach((c) => {
     const tr = document.createElement('tr');
@@ -1306,12 +1047,12 @@ function renderContactsTable() {
       <td><strong>${escapeHtml(c.name)}</strong></td>
       <td><code style="color: #38BDF8; font-weight: 700;">${escapeHtml(formatPhoneDisplay(c.phone))}</code></td>
       <td><span class="contact-role-pill ${roleClass}">${escapeHtml(c.role || 'OPERATOR')}</span></td>
-      <td><span class="contact-status-active">● BROADCAST</span></td>
+      <td><span class="${c.optedIn ? 'contact-status-active' : 'contact-status-off'}">${c.optedIn ? '● Gets SMS' : '○ Opted out'}</span></td>
       <td>
         <button class="btn-ping-contact" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(c.name)}" title="Test ping this contact">
-          🔔 Ping
+          Test SMS
         </button>
-        ${!c.isDefault ? `<button class="btn-del-contact" data-id="${escapeHtml(c.id)}" title="Remove contact">🗑️</button>` : `<span style="font-size: 10px; color: var(--text-muted);">Core</span>`}
+        <button class="btn-del-contact" data-id="${escapeHtml(c.id)}" title="Remove contact" aria-label="Remove ${escapeHtml(c.name)}">🗑️</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -1353,58 +1094,42 @@ async function addEmergencyContact(name, rawPhone, role) {
 
   const phone = normalizePhoneNumber(rawPhone);
   if (phone.length < 10) {
-    alert('Please enter a valid phone number (e.g. +94778364925 or 0778364925).');
+    showCommandFeedback('Please enter a valid phone number (e.g. 0771234567 or +94771234567).', 'error');
     return;
   }
 
   // Check duplicate
   if (contactsList.some(c => c.phone === phone)) {
-    alert(`Phone number ${phone} is already registered in the emergency broadcast list!`);
+    showCommandFeedback(`${phone} is already in the contact list.`, 'error');
     return;
   }
 
-  const newContact = {
-    id: 'custom-' + Date.now(),
-    name: name,
-    phone: phone,
+  const { error } = await supabaseClient.from('contacts').insert({
+    name,
+    phone_encrypted: phone,
     role: role || 'OPERATOR',
-    isDefault: false
-  };
-
-  contactsList.push(newContact);
-
-  // Persist custom contacts in localStorage
-  const customList = contactsList.filter(c => !c.isDefault);
-  localStorage.setItem('sdas_custom_contacts', JSON.stringify(customList));
-
-  // Supabase insert
-  // FIX: the old fetch() never checked the HTTP status, so a rejected insert still showed
-  // "Added". The node reads contacts from Supabase, so a local-only contact gets no SMS.
-  let dbOk = false;
-  try {
-    if (supabaseClient) {
-      const { error } = await supabaseClient.from('contacts').insert({
-        name: name,
-        phone_encrypted: phone,
-        role: role || 'OPERATOR',
-        recipient_group: 'OPERATOR',
-        tier: 1,
-        opted_in: true
-      });
-      if (error) console.warn('[Contacts Save] Supabase:', error.message);
-      else dbOk = true;
-    }
-  } catch (e) {
-    console.warn('[Contacts Save] Supabase sync:', e.message);
+    recipient_group: 'OPERATOR',
+    tier: 1,
+    opted_in: true
+  });
+  if (error) {
+    showCommandFeedback(`Could not save '${name}': ${error.message}`, 'error');
+    return false;
   }
+  logAudit('CONTACT_ADDED', { name, role });
+  await loadEmergencyContacts();
+  showCommandFeedback(`Saved '${name}'. The node updates its SMS list every 10 minutes (first 10 contacts).`, 'success');
+  return true;
+}
 
-  renderContactsTable();
-  showCommandFeedback(
-    dbOk
-      ? `✅ Saved '${name}' (${phone}) in Supabase. The node downloads the contact list every 10 minutes and will text this number in the next alert (needs the device key set up, see database/README.md).`
-      : `⚠️ '${name}' saved on this page only. Supabase insert failed, so the node will NOT text this number yet.`,
-    dbOk ? 'success' : 'error'
-  );
+// Records an operator action. Operators may add entries; only administrators can read them.
+async function logAudit(action, payload = {}) {
+  if (!operatorSession.isAuthorized || !supabaseClient) return;
+  const { error } = await supabaseClient.from('audit_log').insert({
+    action,
+    payload: { ...payload, operator: operatorSession.email, via: 'web dashboard' }
+  });
+  if (error) console.warn('[Audit]', error.message);
 }
 
 // Delete emergency contact
@@ -1416,34 +1141,23 @@ async function deleteEmergencyContact(id) {
     return;
   }
 
-  const idx = contactsList.findIndex(c => c.id === id);
-  if (idx === -1) return;
-  const removed = contactsList[idx];
-  if (!confirm(`Remove '${removed.name}' (${removed.phone}) from the SMS broadcast list?`)) return;
+  const removed = contactsList.find((c) => String(c.id) === String(id));
+  if (!removed) return;
+  const yes = await askConfirm({
+    title: 'Remove this contact?',
+    body: `${removed.name} (${removed.phone}) will stop getting SMS alerts from the dam.`,
+    ok: 'Remove', danger: true
+  });
+  if (!yes) return;
 
-  let dbOk = true;
-  if (supabaseClient) {
-    // Rows may be stored as '+94...' or the seed format 'enc_aes256_+94...'
-    const { error } = await supabaseClient
-      .from('contacts')
-      .delete()
-      .in('phone_encrypted', [removed.phone, `enc_aes256_${removed.phone}`]);
-    if (error) {
-      dbOk = false;
-      console.warn('[Contacts Delete] Supabase:', error.message);
-    }
+  const { error } = await supabaseClient.from('contacts').delete().eq('id', removed.id);
+  if (error) {
+    showCommandFeedback(`Could not remove '${removed.name}': ${error.message}`, 'error');
+    return;
   }
-
-  contactsList.splice(idx, 1);
-  const customList = contactsList.filter(c => !c.isDefault);
-  localStorage.setItem('sdas_custom_contacts', JSON.stringify(customList));
-  renderContactsTable();
-  showCommandFeedback(
-    dbOk
-      ? `🗑️ Removed '${removed.name}' from broadcast list (page and Supabase).`
-      : `⚠️ Removed '${removed.name}' from this page, but the Supabase delete failed. It may reappear after reload.`,
-    dbOk ? 'waiting' : 'error'
-  );
+  logAudit('CONTACT_REMOVED', { name: removed.name });
+  await loadEmergencyContacts();
+  showCommandFeedback(`Removed '${removed.name}'.`, 'success');
 }
 
 // Test individual contact SMS ping
@@ -1456,11 +1170,7 @@ async function testSingleContactSms(phone, name) {
     return;
   }
 
-  showCommandFeedback(`🔔 Queuing test SMS for ${name} (${phone})...`, 'waiting');
-  const result = await dispatchGateCommand('PREWARN_SMS', 0, { test_only: true, target_phone: phone, target_name: name });
-  if (result && (result.supabaseSuccess || result.mqttSuccess)) {
-    showCommandFeedback(`📡 Test SMS request for ${name} (${phone}) queued. Delivery is confirmed only when the node marks the command EXECUTED.`, 'success');
-  }
+  await dispatchGateCommand('PREWARN_SMS', 0, { test_only: true, target_phone: phone, target_name: name });
 }
 
 // Broadcast full emergency SMS
@@ -1470,13 +1180,18 @@ async function triggerFullEmergencyBroadcast() {
     return;
   }
 
-  const confirmMsg = `Are you sure you want to trigger an EMERGENCY SMS BROADCAST to all ${contactsList.length} registered contacts?`;
-  if (!confirm(confirmMsg)) return;
-
-  const result = await dispatchGateCommand('PREWARN_SMS', 0, { test_only: false });
-  if (result && (result.supabaseSuccess || result.mqttSuccess)) {
-    showCommandFeedback(`📢 Emergency broadcast request for ${contactsList.length} numbers sent to the node. Delivery is confirmed only when the node marks it EXECUTED.`, 'success');
+  if (!contactsList.length) {
+    showCommandFeedback('There are no contacts to text. Add a number first.', 'error');
+    return;
   }
+  const yes = await askConfirm({
+    title: `Text all ${contactsList.length} contacts?`,
+    body: `The dam node will send its PRE-WARNING text to everyone on this list. The level is now ${state.waterLevelPct.toFixed(1)}%.`,
+    ok: 'Send SMS', danger: true
+  });
+  if (!yes) return;
+  const r = await dispatchGateCommand('PREWARN_SMS', 0, { test_only: false });
+  if (r.ok) logAudit('SMS_BROADCAST_REQUESTED', { recipients: contactsList.length });
 }
 
 // ============================================================================
@@ -1596,12 +1311,13 @@ async function updateRuleAdvice() {
   };
   if (!rules) return;
   try {
+    // Newest first: with a row limit, oldest-first would drop the latest readings.
     const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const endpoint = `${SUPABASE_URL}/rest/v1/readings?select=created_at,level_pct,distance_1,distance_2` +
-      `&created_at=gte.${encodeURIComponent(since)}&order=created_at.asc&limit=1000`;
+      `&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=1000`;
     const res = await fetch(endpoint, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const rows = await res.json();
+    const rows = (await res.json()).reverse();
     if (!Array.isArray(rows) || rows.length === 0) {
       setText('advice-forecast', '--', '');
       setText('advice-forecast-sub', 'No readings in the last 60 minutes.');
@@ -1647,9 +1363,9 @@ window.addEventListener('DOMContentLoaded', () => {
   setInterval(updateRuleAdvice, 60000);
   fetchLatestHardwareReading();
   setupRealtimeSubscription();
-  initMqttWebSocket();
+  updateOperatorUiState();
   initSupabaseAuth();
-  loadEmergencyContacts();
+  renderContactsTable();
 
   // Watchdog timer checking hardware freshness every second
   setInterval(updateHardwareWatchdog, 1000);
@@ -1661,18 +1377,7 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('resize', drawChart);
 
   // Operator Auth Modal event listeners
-  const mqttPill = document.getElementById('mqtt-status-pill');
-  if (mqttPill) {
-    mqttPill.addEventListener('click', () => {
-      updateMqttStatusPill('connecting', 'Reconnecting...');
-      initMqttWebSocket();
-    });
-  }
-
   const btnToggleAuth = document.getElementById('btn-toggle-auth');
-  const btnAddOperator = document.getElementById('btn-add-operator-modal');
-  const btnUnlockPrompt = document.getElementById('btn-unlock-prompt');
-  const btnRegisterPrompt = document.getElementById('btn-register-prompt');
   const btnModalClose = document.getElementById('btn-modal-close');
 
   const tabBtnSignin = document.getElementById('tab-btn-signin');
@@ -1680,7 +1385,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const formSignin = document.getElementById('form-operator-signin');
   const formSignup = document.getElementById('form-operator-signup');
-  const btnQuickFill = document.getElementById('btn-quick-fill-test');
   const btnTogglePass = document.getElementById('btn-toggle-signin-pass');
 
 
@@ -1695,26 +1399,12 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  if (btnAddOperator) {
-    btnAddOperator.addEventListener('click', () => {
-      openAuthModal('signup');
-    });
-  }
-
-  if (btnUnlockPrompt) btnUnlockPrompt.addEventListener('click', () => openAuthModal('signin'));
-  if (btnRegisterPrompt) btnRegisterPrompt.addEventListener('click', () => openAuthModal('signup'));
+  document.querySelectorAll('[data-open-auth]').forEach((b) => b.addEventListener('click', () => openAuthModal('signin')));
   if (btnModalClose) btnModalClose.addEventListener('click', closeAuthModal);
 
   // Modal Tab switching
   if (tabBtnSignin) tabBtnSignin.addEventListener('click', () => switchAuthTab('signin'));
   if (tabBtnSignup) tabBtnSignup.addEventListener('click', () => switchAuthTab('signup'));
-
-  // FIX (security): this button filled in a real operator email AND password, which were
-  // therefore public in the page source and on GitHub. Anyone could sign in and move the gate.
-  // The button is removed from index.html; change that account's password in Supabase.
-  if (btnQuickFill) {
-    btnQuickFill.remove();
-  }
 
   // Toggle password visibility
   if (btnTogglePass) {
@@ -1770,36 +1460,30 @@ window.addEventListener('DOMContentLoaded', () => {
   const btnClose = document.getElementById('btn-cmd-close');
   const btnEstop = document.getElementById('btn-cmd-estop');
 
-  if (btnAuto) btnAuto.addEventListener('click', () => dispatchGateCommand('AUTO', 0));
-  if (btnManual) btnManual.addEventListener('click', () => dispatchGateCommand('MANUAL', state.gatePercent));
-  if (btnOpen20) btnOpen20.addEventListener('click', () => dispatchGateCommand('OPEN_20', 20));
-  if (btnOpen50) btnOpen50.addEventListener('click', () => dispatchGateCommand('OPEN_50', 50));
-  if (btnClose) btnClose.addEventListener('click', () => dispatchGateCommand('CLOSE', 0));
+  // Every command that can move the gate asks first. Emergency stop never waits for a question.
+  const confirmCommand = async (cmd, pct, title, body) => {
+    if (!operatorSession.isAuthorized) { openAuthModal(); return; }
+    if (await askConfirm({ title, body, ok: title.replace('?', ''), danger: cmd === 'OPEN_50' })) dispatchGateCommand(cmd, pct);
+  };
+  const nowText = () => `The level is ${state.waterLevelPct.toFixed(1)}% and the gate is ${state.gatePercent}% open.`;
+  const holdText = 'This position holds for 10 minutes, then the gate returns to automatic.';
+
+  if (btnAuto) btnAuto.addEventListener('click', () => confirmCommand('AUTO', 0, 'Return to automatic?',
+    `${nowText()} The node will set the gate from the water level.`));
+  if (btnManual) btnManual.addEventListener('click', () => confirmCommand('MANUAL', state.gatePercent, 'Switch to manual?',
+    `${nowText()} ${holdText}`));
+  if (btnOpen20) btnOpen20.addEventListener('click', () => confirmCommand('OPEN_20', 20, 'Open gate to 20%?',
+    `${nowText()} Water will rise downstream. ${holdText}`));
+  if (btnOpen50) btnOpen50.addEventListener('click', () => confirmCommand('OPEN_50', 50, 'Open gate to 50%?',
+    `${nowText()} This is the maximum release. Make sure the river banks are clear. ${holdText}`));
+  if (btnClose) btnClose.addEventListener('click', () => confirmCommand('CLOSE', 0, 'Close the gate?',
+    `${nowText()}${state.waterLevelPct >= 80 ? ' The level is high: closing stops flood relief.' : ''} ${holdText}`));
   if (btnEstop) btnEstop.addEventListener('click', () => dispatchGateCommand('ESTOP', 0));
 
-  // Dual Sensors Toggle Button in Diagnostic Matrix
   const btnDualSensors = document.getElementById('btn-toggle-dual-sensors');
-  if (btnDualSensors) {
-    btnDualSensors.addEventListener('click', async () => {
-      // FIX: success used to be shown immediately, overwriting a failed dispatch.
-      // SENSOR_2 is not a gate command, so the target percent is 0.
-      const r = await dispatchGateCommand('SENSOR_2', 0);
-      if (r && (r.mqttSuccess || r.supabaseSuccess)) {
-        showCommandFeedback('⚡ Dual Sensor Activation (GPIO 5/19 + 18/21) sent to ESP32.', 'success');
-      }
-    });
-  }
-
-  // RGB LED Polarity Inversion Button
+  if (btnDualSensors) btnDualSensors.addEventListener('click', () => dispatchGateCommand('SENSOR_2', 0));
   const btnToggleRgb = document.getElementById('btn-toggle-rgb');
-  if (btnToggleRgb) {
-    btnToggleRgb.addEventListener('click', async () => {
-      const r = await dispatchGateCommand('RGB', 0);
-      if (r && (r.mqttSuccess || r.supabaseSuccess)) {
-        showCommandFeedback('🎨 RGB Polarity Inversion (Anode/Cathode) sent to ESP32.', 'success');
-      }
-    });
-  }
+  if (btnToggleRgb) btnToggleRgb.addEventListener('click', () => dispatchGateCommand('RGB', 0));
 
   // Gate Position Slider
   const gateSlider = document.getElementById('gate-slider');
@@ -1817,7 +1501,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // FIX: the hardware only understands the presets CLOSE / OPEN_20 / OPEN_50 (the MQTT payload is
+  // FIX: the hardware only understands the presets CLOSE / OPEN_20 / OPEN_50 (the old payload was
   // just the command name). Choosing 30% used to send OPEN_50 while the log said "30%", so the gate
   // opened further than the operator asked. The slider now says which preset will be sent and asks
   // for confirmation when it differs from the chosen value.
@@ -1829,13 +1513,9 @@ window.addEventListener('DOMContentLoaded', () => {
 
   if (btnApplySlider && gateSlider) {
     btnApplySlider.addEventListener('click', () => {
-      const val = parseInt(gateSlider.value, 10);
-      const preset = sliderToPreset(val);
-      if (preset.pct !== val) {
-        const ok = confirm(`The gate only supports 0%, 20% and 50%. ${val}% will be sent as ${preset.cmd} (${preset.pct}%). Continue?`);
-        if (!ok) return;
-      }
-      dispatchGateCommand(preset.cmd, preset.pct);
+      const preset = sliderToPreset(parseInt(gateSlider.value, 10));
+      confirmCommand(preset.cmd, preset.pct, preset.pct === 0 ? 'Close the gate?' : `Open gate to ${preset.pct}%?`,
+        `${nowText()} The gate supports 0%, 20% and 50% only. ${holdText}`);
     });
   }
 
@@ -1850,7 +1530,6 @@ window.addEventListener('DOMContentLoaded', () => {
         openAuthModal();
         return;
       }
-      showCommandFeedback('🔔 Dispatching SIM800L transmitter ping diagnostic...', 'waiting');
       // FIX: flag this as a test so the firmware can send a test message instead of a real flood alert
       dispatchGateCommand('PREWARN_SMS', 0, { test_only: true });
     });
@@ -1871,9 +1550,11 @@ window.addEventListener('DOMContentLoaded', () => {
         const role = roleInput ? roleInput.value : 'OPERATOR';
 
         if (name && phone) {
-          addEmergencyContact(name, phone, role);
-          nameInput.value = '';
-          phoneInput.value = '';
+          addEmergencyContact(name, phone, role).then((saved) => {
+            if (!saved) return; // keep what was typed so it can be corrected
+            nameInput.value = '';
+            phoneInput.value = '';
+          });
         }
       }
     });

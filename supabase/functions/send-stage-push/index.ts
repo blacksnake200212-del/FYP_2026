@@ -11,6 +11,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const TEXT: Record<string, { title: string; body: string }> = {
+  NORMAL: { title: "✅ ALL CLEAR - TABBOWA DAM", body: "The dam is back to normal. No flood danger at the moment." },
   PRE_WARNING: { title: "⚠️ PRE-WARNING - TABBOWA DAM", body: "Reservoir reached 60%. Gate on standby. Stay alert." },
   CLEAR_AREA: { title: "⚠️ CLEAR THE AREA - TABBOWA DAM", body: "Reservoir reached 80%. Gate opening 20%. Leave the river banks now." },
   DANGER: { title: "🚨 DANGER - TABBOWA DAM", body: "Reservoir reached 85%. Gate opening 50%. Move to higher ground immediately." },

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -26,59 +26,20 @@ import {
   CheckIcon
 } from '../Icons';
 import { supabase } from '../supabaseClient';
-import { sendGateCommand, watchCommandStatus } from '../commandService';
+import { logAudit, sendGateCommand, watchCommandStatus } from '../commandService';
 
-const STORAGE_KEY = 'sdas_operator_contacts_v3';
-
-// EXCLUSIVELY the 4 designated user demo testing numbers
-const DEFAULT_CONTACTS = [
-  {
-    id: 'c-1',
-    name: 'District Secretariat & DMC',
-    phone: '+94740099235', // Testing Contact 1 (Adrian)
-    role: 'DISTRICT_SECRETARIAT',
-    category: 'EMERGENCY',
-    tier: 1,
-    synced: true
-  },
-  {
-    id: 'c-2',
-    name: 'Disaster Management Field Unit',
-    phone: '+94778364925', // Testing Contact 2 (Newly Added User Contact)
-    role: 'OFFICER',
-    category: 'EMERGENCY',
-    tier: 1,
-    synced: true
-  },
-  {
-    id: 'c-3',
-    name: 'Police Emergency Operations',
-    phone: '+94712833936', // Testing Contact 3 (Aadhil)
-    role: 'POLICE',
-    category: 'EMERGENCY',
-    tier: 1,
-    synced: true
-  },
-  {
-    id: 'c-4',
-    name: 'Fire & Rescue Service Command',
-    phone: '+94781099235', // Testing Contact 4 (Dilshan)
-    role: 'FIRE_RESCUE',
-    category: 'EMERGENCY',
-    tier: 1,
-    synced: true
-  }
-];
+const STORAGE_KEY = 'sdas_operator_contacts_v4';
+const OLD_STORAGE_KEY = 'sdas_operator_contacts_v3'; // held phone numbers built into older versions
 
 export default function ContactsScreen({ onBack, operatorUser }) {
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL', 'EMERGENCY', 'PUBLIC'
-  const [contacts, setContacts] = useState(DEFAULT_CONTACTS);
+  const [contacts, setContacts] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [alertMessage, setAlertMessage] = useState(
-    '[SDAS CRITICAL DANGER] Sluice gate opening to 50% flood relief. Immediate evacuation ordered for lowland riverbanks.'
-  );
+  const [alertMessage, setAlertMessage] = useState('');
+  const [loadError, setLoadError] = useState(null);
+  const stopWatch = useRef(null);
   const [isSendingAlert, setIsSendingAlert] = useState(false);
 
   // Add Contact Form State
@@ -106,30 +67,19 @@ export default function ContactsScreen({ onBack, operatorUser }) {
       .subscribe();
 
     return () => {
+      if (stopWatch.current) stopWatch.current();
       supabase.removeChannel(channel);
     };
   }, []);
 
   const loadCachedContacts = async () => {
     try {
-      const cached = await AsyncStorage.getItem(STORAGE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Strictly keep only the designated testing contacts and any newly added user contacts
-          const cleaned = parsed.filter(
-            (c) =>
-              !c.phone.includes('268 6688') &&
-              !c.phone.includes('222 2111') &&
-              !c.phone.includes('222 4555')
-          );
-          setContacts(cleaned.length > 0 ? cleaned : DEFAULT_CONTACTS);
-          return;
-        }
-      }
-      setContacts(DEFAULT_CONTACTS);
+      await AsyncStorage.removeItem(OLD_STORAGE_KEY);
+      const cached = JSON.parse((await AsyncStorage.getItem(STORAGE_KEY)) || '[]');
+      // Only fill an empty screen: the database answer may already be here
+      if (Array.isArray(cached)) setContacts((shown) => (shown.length ? shown : cached.map((c) => ({ ...c, synced: false }))));
     } catch (e) {
-      setContacts(DEFAULT_CONTACTS);
+      // no saved copy
     }
   };
 
@@ -151,46 +101,25 @@ export default function ContactsScreen({ onBack, operatorUser }) {
         .order('created_at', { ascending: true });
 
       if (error) {
-        console.warn('Supabase contacts fetch notice:', error.message);
-      } else if (data && data.length > 0) {
-        const mapped = data.map((item) => ({
+        setLoadError(error.message);
+      } else {
+        const mapped = (data || []).map((item) => ({
           id: String(item.id),
           name: item.name || 'Emergency Contact',
-          phone: item.phone_encrypted || '',
+          phone: (item.phone_encrypted || '').replace(/^enc_aes256_/, ''), // old rows carry this prefix
           role: item.role || 'OFFICER',
           category: item.recipient_group === 'PUBLIC' ? 'PUBLIC' : 'EMERGENCY',
           tier: item.tier || 1,
           synced: true
         }));
         setContacts(mapped);
+        setLoadError(null);
         await saveContactsLocally(mapped);
-      } else if (data && data.length === 0) {
-        // FIX: an empty table used to be re-filled with the 4 default numbers every time, so an
-        // operator could never remove them all. schema.sql already seeds them once; show the empty list.
-        setContacts([]);
-        await saveContactsLocally([]);
       }
     } catch (err) {
-      console.warn('Contacts fetch error:', err.message);
+      setLoadError(err.message);
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  // Seed default contacts to database if table is blank
-  const seedDefaultContactsToSupabase = async () => {
-    try {
-      const seedRows = DEFAULT_CONTACTS.map((c) => ({
-        name: c.name,
-        phone_encrypted: c.phone,
-        role: c.role,
-        recipient_group: c.category === 'PUBLIC' ? 'PUBLIC' : 'OPERATOR',
-        tier: c.tier,
-        opted_in: true
-      }));
-      await supabase.from('contacts').insert(seedRows);
-    } catch (e) {
-      // Ignored if RLS prevents anon seed
     }
   };
 
@@ -205,76 +134,40 @@ export default function ContactsScreen({ onBack, operatorUser }) {
     }
 
     if (trimmedPhone.replace(/[^0-9]/g, '').length < 7) {
-      Alert.alert('Invalid Phone', 'Please enter a valid phone number (e.g. +94771234567 or 0771234567).');
+      Alert.alert('Invalid Phone', 'Please enter a valid phone number (e.g. 0771234567 or +94771234567).');
       return;
     }
 
     setIsSaving(true);
-    let dbSuccess = false;
-    let generatedId = 'c-' + Date.now();
-
+    let failure = null;
     try {
-      // Insert into Supabase `public.contacts` table
-      const { data, error } = await supabase
-        .from('contacts')
-        .insert([
-          {
-            name: trimmedName,
-            phone_encrypted: trimmedPhone,
-            role: newRole,
-            recipient_group: newCategory === 'PUBLIC' ? 'PUBLIC' : 'OPERATOR',
-            tier: parseInt(newTier, 10) || 1,
-            opted_in: true
-          }
-        ])
-        .select();
-
-      if (!error && data && data.length > 0) {
-        dbSuccess = true;
-        generatedId = String(data[0].id);
-      } else if (error) {
-        console.warn('Supabase contact insert notice:', error.message);
-      }
+      const { error } = await supabase.from('contacts').insert([
+        {
+          name: trimmedName,
+          phone_encrypted: trimmedPhone,
+          role: newRole,
+          recipient_group: newCategory === 'PUBLIC' ? 'PUBLIC' : 'OPERATOR',
+          tier: parseInt(newTier, 10) || 1,
+          opted_in: true
+        }
+      ]);
+      if (error) failure = error.message;
     } catch (err) {
-      console.warn('Network error during contact insert:', err.message);
-    } finally {
-      setIsSaving(false);
+      failure = err.message || 'network error';
     }
+    setIsSaving(false);
 
-    // Build new contact object
-    const newEntry = {
-      id: generatedId,
-      name: trimmedName,
-      phone: trimmedPhone,
-      role: newRole,
-      category: newCategory,
-      tier: newTier,
-      synced: dbSuccess
-    };
-
-    const updated = [newEntry, ...contacts];
-    setContacts(updated);
-    await saveContactsLocally(updated);
-
-    // Reset Form
+    // The form stays open on failure, so nothing typed is lost
+    if (failure) {
+      Alert.alert('Not Saved', `"${trimmedName}" could not be saved: ${failure}`);
+      return;
+    }
     setNewName('');
     setNewPhone('');
     setShowAddModal(false);
-
-    // The ESP32 downloads opted-in numbers from this table every 10 minutes (get_sms_recipients,
-    // needs the device key) and falls back to its config.h numbers if it cannot.
-    if (dbSuccess) {
-      Alert.alert(
-        '✓ Contact Saved to Database',
-        `"${trimmedName}" (${trimmedPhone}) has been saved to the SDAS Emergency Contacts database.\n\n` +
-          'The dam node refreshes its SMS list every 10 minutes, so automatic SIM800L alerts will include this number after the next refresh (first 10 contacts, once the device key is set up).'
-      );
-    } else {
-      Alert.alert(
-        'Saved on This Phone Only',
-        `"${trimmedName}" (${trimmedPhone}) could not be saved to the database and is stored only on this phone.`
-      );
-    }
+    logAudit('CONTACT_ADDED', operatorUser, { name: trimmedName, role: newRole });
+    fetchContactsFromSupabase();
+    Alert.alert('Contact Saved', `"${trimmedName}" is saved. The dam node updates its SMS list every 10 minutes (first 10 contacts).`);
   };
 
   // 4. Delete Contact
@@ -285,19 +178,21 @@ export default function ContactsScreen({ onBack, operatorUser }) {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          const updated = contacts.filter((c) => c.id !== id);
-          setContacts(updated);
-          await saveContactsLocally(updated);
-
-          // FIX: database errors were ignored, so a contact could reappear on the next refresh
+          let failure = null;
           try {
-            const { error } = await supabase.from('contacts').delete().eq('id', id);
-            if (error) {
-              Alert.alert('Not Deleted on Server', `"${name}" was removed from this phone but the database delete failed: ${error.message}`);
-            }
+            // select() returns the deleted rows: without permission a delete reports no error but removes nothing
+            const { data, error } = await supabase.from('contacts').delete().eq('id', id).select('id');
+            if (error) failure = error.message;
+            else if (!data || data.length === 0) failure = 'your account could not delete it';
           } catch (e) {
-            Alert.alert('Not Deleted on Server', `"${name}" was removed from this phone but the network request failed.`);
+            failure = e.message || 'network error';
           }
+          if (failure) {
+            Alert.alert('Not Deleted', `"${name}" is still in the list: ${failure}`);
+            return;
+          }
+          logAudit('CONTACT_REMOVED', operatorUser, { name });
+          fetchContactsFromSupabase();
         }
       }
     ]);
@@ -314,22 +209,22 @@ export default function ContactsScreen({ onBack, operatorUser }) {
   // 6. Direct SMS to Specific Contact (via on-site SIM800L cellular modem or phone app)
   const handleDirectSms = (contact) => {
     const cleanPhone = contact.phone.replace(/[^0-9+]/g, '');
-    const defaultText = `[SDAS ADVISORY] Notice for ${contact.name}: ${alertMessage}`;
+    const defaultText = alertMessage.trim() || 'SDAS Tabbowa Dam: ';
     const smsUrl = Platform.OS === 'ios'
       ? `sms:${cleanPhone}&body=${encodeURIComponent(defaultText)}`
       : `sms:${cleanPhone}?body=${encodeURIComponent(defaultText)}`;
 
     Alert.alert(
       `SMS to ${contact.name}`,
-      `Select SMS transmission method for ${contact.name} (${cleanPhone}):`,
+      `How do you want to text ${cleanPhone}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: '📡 SIM800L Test SMS',
+          text: 'Test SMS from the dam',
           onPress: () => handleSendSim800lTestSms(contact, cleanPhone)
         },
         {
-          text: '📱 Phone SMS App',
+          text: 'Open SMS on this phone',
           onPress: () => {
             Linking.openURL(smsUrl).catch(() => {
               Alert.alert('SMS Error', `Unable to open SMS app for ${contact.phone}`);
@@ -340,160 +235,48 @@ export default function ContactsScreen({ onBack, operatorUser }) {
     );
   };
 
-  // Test SMS through ESP32 SIM800L hardware modem (TEST_SMS with test_only & target_phone)
-  const handleSendSim800lTestSms = async (contact, cleanPhone) => {
+  const requestNodeSms = async (extra, okText) => {
+    if (stopWatch.current) stopWatch.current();
+    stopWatch.current = null;
+    setIsSendingAlert(true);
     try {
-      Alert.alert('Dispatching...', `Sending TEST_SMS command to ESP32 node for ${contact.name}...`);
-      const result = await sendGateCommand('PREWARN_SMS', operatorUser, 0, {
-        test_only: true,
-        target_phone: cleanPhone,
-        target_name: contact.name
-      });
-
-      if (!result.ok) {
-        Alert.alert('Command Failed', `Server rejected TEST_SMS command: ${result.message}`);
-        return;
-      }
-
-      watchCommandStatus(result.id, ({ status, done }) => {
-        if (done) {
-          if (status === 'EXECUTED') {
-            Alert.alert(
-              '✓ SIM800L SMS Sent',
-              `ESP32 picked up command and queued cellular test SMS via SIM800L to ${contact.name} (${cleanPhone})!`
-            );
-          } else if (status === 'TIMEOUT') {
-            Alert.alert(
-              '⚠️ Node Offline',
-              `ESP32 did not pick up the command within 30s. Verify Wi-Fi and power on the dam node.`
-            );
-          } else {
-            Alert.alert('❌ Command Rejected', `ESP32 node rejected the test SMS command.`);
-          }
-        }
-      });
+      const result = await sendGateCommand('PREWARN_SMS', operatorUser, 0, extra);
+      if (!result.ok) throw new Error(result.message);
+      logAudit(extra.test_only ? 'TEST_SMS_REQUESTED' : 'SMS_BROADCAST_REQUESTED', operatorUser, { command_id: result.id });
+      stopWatch.current = watchCommandStatus(
+        result.id,
+        ({ status, message, done }) => {
+          if (!done) return;
+          setIsSendingAlert(false);
+          Alert.alert(status === 'EXECUTED' ? 'SMS Started' : 'SMS Not Confirmed', status === 'EXECUTED' ? okText : message);
+        },
+        { expiresAt: result.expiresAt }
+      );
     } catch (err) {
-      Alert.alert('Error', err.message || 'Failed to dispatch test SMS command.');
+      setIsSendingAlert(false);
+      Alert.alert('SMS Not Sent', err.message || 'network error');
     }
   };
 
-  // 7. Dispatch Alert & Cellular SMS to All Group Contacts
-  const handleDispatchAlertToContacts = async () => {
-    const targetContacts = activeTab === 'ALL' ? contacts : contacts.filter((c) => c.category === activeTab);
-    if (targetContacts.length === 0) {
-      Alert.alert('No Recipients', `There are no contacts registered under ${activeTab}. Please add contacts first.`);
-      return;
-    }
+  const handleSendSim800lTestSms = (contact, cleanPhone) =>
+    requestNodeSms(
+      { test_only: true, target_phone: cleanPhone, target_name: contact.name },
+      'The dam node accepted the test. Check the phone to be sure it arrived.'
+    );
 
-    const msg = alertMessage.trim();
-    if (!msg) {
-      Alert.alert('Empty Message', 'Please enter an alert message to dispatch.');
-      return;
-    }
-
+  // 7. Ask the node to text its whole contact list. The node has one built-in pre-warning text, so the
+  // message typed on this screen is only used by "SMS on this phone". Public alerts are sent from
+  // the Alerts & SMS screen, never from here.
+  const handleDispatchAlertToContacts = () => {
     Alert.alert(
-      'Broadcast Cellular Alert',
-      `Transmit cellular emergency broadcast through on-site SIM800L modem to all ${targetContacts.length} contacts?`,
+      'Send pre-warning SMS?',
+      'The dam node will text its built-in PRE-WARNING message to its contact list (up to 10 numbers). It does not send the text typed here.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: '📡 Broadcast via SIM800L',
-          onPress: async () => {
-            setIsSendingAlert(true);
-            try {
-              // 1. Insert into public.sms_jobs in Supabase
-              await supabase
-                .from('sms_jobs')
-                .insert([
-                  {
-                    message: msg,
-                    recipient_group: activeTab === 'EMERGENCY' ? 'TIER_1_ENGINEERS' : activeTab === 'PUBLIC' ? 'PUBLIC_BROADCAST' : 'ALL_RECIPIENTS',
-                    status: 'QUEUED',
-                    delivered_count: 0
-                  }
-                ]);
-
-              // 2. Insert into public.alerts
-              const { data: latest } = await supabase
-                .from('readings')
-                .select('alert_state, level_pct, gate_percent')
-                .order('created_at', { ascending: false })
-                .limit(1);
-              const stageNames = ['NORMAL', 'PRE_WARNING', 'CLEAR_AREA', 'DANGER', 'MAINTENANCE'];
-              const realStage = latest && latest.length > 0 ? stageNames[latest[0].alert_state] : null;
-              await supabase.from('alerts').insert([
-                {
-                  stage: realStage && realStage !== 'NORMAL' && realStage !== 'MAINTENANCE' ? realStage : 'PRE_WARNING',
-                  source: 'MANUAL',
-                  message: msg,
-                  water_level_pct: latest && latest.length > 0 ? latest[0].level_pct : null,
-                  gate_percent: latest && latest.length > 0 ? latest[0].gate_percent : null
-                }
-              ]);
-
-              // 3. Insert into public.community_messages
-              await supabase.from('community_messages').insert([
-                {
-                  dam_id: 'TABBOWA-01',
-                  sender_name: operatorUser?.fullName || 'Dam Control Operator',
-                  sender_role: 'OPERATOR',
-                  message: msg,
-                  is_system: true
-                }
-              ]);
-
-              // 4. Log to audit_log
-              await supabase.from('audit_log').insert([
-                {
-                  action: 'DISPATCH_SMS_TO_CONTACTS',
-                  payload: {
-                    recipient_count: targetContacts.length,
-                    group: activeTab,
-                    message: msg,
-                    operator: operatorUser?.email || 'unknown'
-                  }
-                }
-              ]);
-
-              // 5. Send PREWARN_SMS command to ESP32 node via Supabase commands table
-              const cmdResult = await sendGateCommand('PREWARN_SMS', operatorUser, 0, {
-                test_only: false,
-                message: msg
-              });
-
-              if (!cmdResult.ok) {
-                Alert.alert(
-                  'Command Error',
-                  `Broadcast logged to database, but command to ESP32 was rejected: ${cmdResult.message}.\n\nYou can use "Native SMS" as a fallback.`
-                );
-                setIsSendingAlert(false);
-                return;
-              }
-
-              // Watch for ESP32 execution
-              watchCommandStatus(cmdResult.id, ({ status, done }) => {
-                if (done) {
-                  setIsSendingAlert(false);
-                  if (status === 'EXECUTED') {
-                    Alert.alert(
-                      '✓ Broadcast Executed',
-                      `The ESP32 confirmed the command. It sends its standard pre-warning SMS (not the text typed here) to the contacts it last synced from Supabase (up to 10) via the SIM800L.`
-                    );
-                  } else if (status === 'TIMEOUT') {
-                    Alert.alert(
-                      '⚠️ Node Offline',
-                      `ESP32 did not pick up the broadcast within 30s. Tap "📱 Native SMS" below to text contacts directly from this phone.`
-                    );
-                  } else {
-                    Alert.alert('❌ Broadcast Rejected', 'The ESP32 rejected the broadcast command.');
-                  }
-                }
-              });
-            } catch (err) {
-              setIsSendingAlert(false);
-              Alert.alert('Broadcast Error', err.message || 'Failed to dispatch broadcast.');
-            }
-          }
+          text: 'Send SMS',
+          style: 'destructive',
+          onPress: () => requestNodeSms({ test_only: false }, 'The dam node accepted the request. There is no delivery report, so confirm with one contact.')
         }
       ]
     );
@@ -559,7 +342,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
         )}
         <View style={{ alignItems: 'center', flex: 1, marginHorizontal: 6 }}>
           <Text style={[styles.headerTitle, { textAlign: 'center' }]} numberOfLines={2}>Emergency Contacts & Messaging</Text>
-          <Text style={[styles.headerSub, { textAlign: 'center' }]} numberOfLines={1}>Demo Testing Directory (3 Dedicated Numbers)</Text>
+          <Text style={[styles.headerSub, { textAlign: 'center' }]} numberOfLines={1}>{loadError ? 'Saved copy, not up to date' : `${contacts.length} contact${contacts.length === 1 ? '' : 's'}`}</Text>
         </View>
         <TouchableOpacity
           style={styles.refreshButton}
@@ -617,13 +400,13 @@ export default function ContactsScreen({ onBack, operatorUser }) {
           <View style={{ flex: 1, marginRight: 8 }}>
             <Text style={styles.directoryTitle}>
               {activeTab === 'ALL'
-                ? 'Demo Testing Directory (3 Numbers)'
+                ? 'All contacts'
                 : activeTab === 'EMERGENCY'
                 ? 'First Responders Directory'
                 : 'Public & Community Leaders'}
             </Text>
             <Text style={styles.directorySub}>
-              Stored in Supabase database for cellular SMS & alert dispatch
+              {loadError ? `Could not load the list: ${loadError}` : 'The dam node texts the first 10'}
             </Text>
           </View>
 
@@ -646,7 +429,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
               <Text style={{ fontSize: 28, marginBottom: 6 }}>📇</Text>
               <Text style={styles.emptyTitle}>No Contacts in this Category</Text>
               <Text style={styles.emptyDesc}>
-                Click "+ Add Contact Manually" above to register phone numbers to the database.
+                Tap "+ Add Contact" to save a phone number.
               </Text>
             </View>
           ) : (
@@ -667,7 +450,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
                       {c.synced && (
                         <View style={styles.syncedChip}>
                           <CheckIcon size={10} color="#10B981" />
-                          <Text style={styles.syncedText}>DB Synced</Text>
+                          <Text style={styles.syncedText}>Saved</Text>
                         </View>
                       )}
                     </View>
@@ -709,13 +492,13 @@ export default function ContactsScreen({ onBack, operatorUser }) {
         <View style={styles.broadcastSection}>
           <View style={styles.broadcastHeader}>
             <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.broadcastTitle}>Broadcast Alert to Saved Contacts</Text>
+              <Text style={styles.broadcastTitle}>Text the contacts</Text>
               <Text style={styles.broadcastSub}>
-                Queues cellular SMS via SIM800L modem to all {filteredContacts.length} {activeTab} contacts
+                From this phone with your own message, or from the dam with its built-in pre-warning.
               </Text>
             </View>
             <View style={styles.countBadge}>
-              <Text style={styles.countBadgeText}>{filteredContacts.length} Recipients</Text>
+              <Text style={styles.countBadgeText}>{filteredContacts.length} contact{filteredContacts.length === 1 ? '' : 's'}</Text>
             </View>
           </View>
 
@@ -726,29 +509,29 @@ export default function ContactsScreen({ onBack, operatorUser }) {
               style={[styles.templateChip, { borderColor: '#EF4444' }]}
               onPress={() =>
                 setAlertMessage(
-                  '[SDAS CRITICAL DANGER] Sluice gate opening to 50% flood relief. Immediate evacuation ordered for lowland riverbanks.'
+                  'SDAS Tabbowa Dam: DANGER. Move to higher ground now. Do not cross moving water.'
                 )
               }
             >
-              <Text style={[styles.templateChipText, { color: '#F87171' }]}>🚨 Critical 50% Relief</Text>
+              <Text style={[styles.templateChipText, { color: '#F87171' }]}>🚨 Danger</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.templateChip, { borderColor: '#F59E0B' }]}
               onPress={() =>
                 setAlertMessage(
-                  '[SDAS PRE-WARNING] Tabbowa Dam reservoir approaching 80%. Sluice gates in standby. Duty officers monitor telemetry.'
+                  'SDAS Tabbowa Dam: the water level is rising. Stay alert and keep away from the river.'
                 )
               }
             >
-              <Text style={[styles.templateChipText, { color: '#FBBF24' }]}>⚠️ Pre-Warning Standby</Text>
+              <Text style={[styles.templateChipText, { color: '#FBBF24' }]}>⚠️ Pre-warning</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.templateChip, { borderColor: '#10B981' }]}
               onPress={() =>
                 setAlertMessage(
-                  '[SDAS ALL CLEAR] Water level stabilized. Spillways secure. Gate closed. All downstream areas safe.'
+                  'SDAS Tabbowa Dam: all clear. The water level is back to normal.'
                 )
               }
             >
@@ -760,7 +543,7 @@ export default function ContactsScreen({ onBack, operatorUser }) {
           <View style={styles.alertInputWrapper}>
             <TextInput
               style={styles.alertInput}
-              placeholder="Type emergency alert message..."
+              placeholder="Message for SMS on this phone"
               placeholderTextColor="#64748B"
               value={alertMessage}
               onChangeText={setAlertMessage}
@@ -783,19 +566,20 @@ export default function ContactsScreen({ onBack, operatorUser }) {
                 <>
                   <SendIcon size={18} color="#FFFFFF" />
                   <Text style={styles.dispatchMainText}>
-                    Queue GSM SMS & Broadcast ({filteredContacts.length})
+                    Pre-warning from dam
                   </Text>
                 </>
               )}
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.dispatchNativeBtn}
+              style={[styles.dispatchNativeBtn, (filteredContacts.length === 0 || !alertMessage.trim()) && { opacity: 0.5 }]}
               onPress={() => handleOpenNativeSmsAll(filteredContacts, alertMessage)}
+              disabled={filteredContacts.length === 0 || !alertMessage.trim()}
               activeOpacity={0.8}
             >
               <ChatBubbleIcon size={18} color="#38BDF8" />
-              <Text style={styles.dispatchNativeText}>📱 Native SMS</Text>
+              <Text style={styles.dispatchNativeText}>SMS on this phone</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -810,9 +594,9 @@ export default function ContactsScreen({ onBack, operatorUser }) {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Add Contact Manually</Text>
+            <Text style={styles.modalTitle}>Add contact</Text>
             <Text style={styles.modalSub}>
-              Saves to Supabase `contacts` table and local cache for automated messaging.
+              The dam node can text this number in an emergency.
             </Text>
 
             {/* Target Group Selector */}
@@ -857,10 +641,10 @@ export default function ContactsScreen({ onBack, operatorUser }) {
             />
 
             {/* Phone Number Input */}
-            <Text style={styles.fieldLabel}>Phone Number (E.164 or Local) *</Text>
+            <Text style={styles.fieldLabel}>Phone number *</Text>
             <TextInput
               style={styles.modalInput}
-              placeholder="e.g. +94740099235 or 0771234567"
+              placeholder="e.g. 0771234567 or +94771234567"
               placeholderTextColor="#64748B"
               value={newPhone}
               onChangeText={setNewPhone}

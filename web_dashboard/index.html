@@ -3,42 +3,51 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SDAS - Smart Dam Sensor & Telemetry Live Dashboard</title>
+  <title>SDAS Dam Control Dashboard</title>
   <link rel="stylesheet" href="styles.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌊</text></svg>">
+  <link rel="stylesheet" href="console.css">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
   <!-- Supabase JS v2 CDN -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <!-- Paho MQTT WebSocket Client for sub-second hardware command dispatch -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
 </head>
 <body>
 
-  <!-- Top Navigation Header -->
   <header>
     <div class="header-container">
       <div class="brand">
-        <div class="brand-icon">🌊</div>
+        <img class="brand-logo" src="logo.svg" alt="" width="42" height="42">
         <div class="brand-title">
-          <h1>Smart Dam Alerting System (SDAS)</h1>
-          <p>Real-Time Hardware Sensor Diagnostics &bull; Node: SDAS-NODE-01</p>
+          <h1>SDAS</h1>
+          <p>Smart Dam Alert System &bull; Tabbowa Dam</p>
         </div>
       </div>
 
       <div class="header-actions">
         <div id="sync-badge" class="status-badge connecting">
           <div class="dot-pulse"></div>
-          <span id="sync-text">CONNECTING TO SUPABASE...</span>
+          <span id="sync-text">CONNECTING...</span>
         </div>
-        <button id="btn-refresh" class="btn-refresh">
-          <span>🔄</span> Refresh Telemetry
-        </button>
+        <button id="btn-refresh" class="btn-refresh" type="button">🔄 Refresh</button>
+        <div id="operator-auth-status" class="operator-badge locked">
+          <span class="dot-auth"></span>
+          <span id="operator-auth-label">View only</span>
+        </div>
+        <button id="btn-toggle-auth" class="btn-auth-toggle" type="button">🔐 Operator Login</button>
       </div>
     </div>
+    <nav class="page-nav" id="page-nav" aria-label="Dashboard pages">
+      <a href="#overview" data-nav="overview">Overview</a>
+      <a href="#control" data-nav="control">Gate control</a>
+      <a href="#reports" data-nav="reports">Flood reports <span class="nav-count" id="nav-reports-count" hidden></span></a>
+      <a href="#alerts" data-nav="alerts">Alerts</a>
+      <a href="#history" data-nav="history">History</a>
+      <a href="#weather" data-nav="weather">Weather</a>
+      <a href="#contacts" data-nav="contacts">Contacts &amp; SMS</a>
+      <a href="#system" data-nav="system">System</a>
+    </nav>
   </header>
 
-  <!-- Main Dashboard Content -->
   <main>
-
     <!-- Real-time Alert Stage Banner -->
     <div id="alert-banner" class="alert-banner normal">
       <div class="alert-left">
@@ -50,14 +59,13 @@
       </div>
     </div>
 
-    <!-- Top Grid: Gauge + Tank + Actuator -->
-    <div class="dashboard-grid">
-
+    <section class="page" data-page="overview" id="page-overview">
+      <div class="dashboard-grid">
       <!-- 1. Circular Water Gauge Card (4 cols) -->
       <div class="card col-gauge">
         <div class="card-header" style="width: 100%;">
           <div class="card-title">
-            <span class="icon">💧</span> Reservoir Water Level
+            <span class="icon">💧</span> Water level
           </div>
         </div>
 
@@ -68,7 +76,7 @@
           </svg>
           <div class="gauge-center-text">
             <div id="gauge-pct" class="gauge-percent">--%</div>
-            <div class="gauge-label">Live Capacity</div>
+            <div class="gauge-label">Water level</div>
           </div>
         </div>
 
@@ -82,8 +90,8 @@
             <div class="metric-sub">Freeboard</div>
           </div>
           <div class="metric-item">
-            <div id="val-volume" class="metric-val">-- MCM</div>
-            <div class="metric-sub">Est. Volume</div>
+            <div id="val-volume" class="metric-val">--</div>
+            <div class="metric-sub" id="val-next-label">to next stage</div>
           </div>
         </div>
       </div>
@@ -92,7 +100,7 @@
       <div class="card col-tank">
         <div class="card-header">
           <div class="card-title">
-            <span class="icon">📊</span> Reservoir Elevation View
+            <span class="icon">📊</span> Reservoir view
           </div>
         </div>
 
@@ -101,15 +109,15 @@
           <div id="tank-water" class="tank-water"></div>
 
           <!-- Threshold Markers -->
-          <div class="tank-threshold threshold-danger">85% DANGER CRITICAL</div>
-          <div class="tank-threshold threshold-clear">80% CLEAR AREA RELIEF</div>
-          <div class="tank-threshold threshold-prewarn">60% PRE-WARNING STANDBY</div>
+          <div class="tank-threshold threshold-danger">Danger 85%</div>
+          <div class="tank-threshold threshold-clear">Clear area 80%</div>
+          <div class="tank-threshold threshold-prewarn">Pre-warning 60%</div>
         </div>
 
         <div style="margin-top: 12px; display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted);">
-          <span>Crest Spillway (3.00m)</span>
+          <span>Full: 3.00 m</span>
           <span id="tank-pct-label" style="color: var(--accent-cyan); font-weight: 700;">Awaiting Data</span>
-          <span>Dam Bed (0.00m)</span>
+          <span>Empty: 0.00 m</span>
         </div>
       </div>
 
@@ -117,7 +125,7 @@
       <div class="card col-actuator">
         <div class="card-header">
           <div class="card-title">
-            <span class="icon">⚙️</span> MG90S Sluice Gate Actuator
+            <span class="icon">⚙️</span> Sluice gate
           </div>
         </div>
 
@@ -150,27 +158,99 @@
           </div>
           <div class="info-tile" style="grid-column: span 2;">
             <div class="info-tile-label">Discharge Status</div>
-            <div id="gate-flow-val" class="info-tile-val">Gate Closed (Buffer Nominal)</div>
+            <div id="gate-flow-val" class="info-tile-val">Closed</div>
           </div>
         </div>
       </div>
 
+      <!-- Rule-based decision support (advisory only; the ESP32 controls the gate) -->
+      <div class="card col-advice" id="advice-card">
+        <div class="card-header">
+          <div class="card-title">
+            <span class="icon">🧭</span> Advice
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted);" id="advice-updated">
+            Advisory only &bull; the ESP32 controls the gate
+          </div>
+        </div>
+        <div class="advice-grid">
+          <div class="advice-item">
+            <div class="advice-label">1-hour trend forecast</div>
+            <div class="advice-value" id="advice-forecast">--</div>
+            <div class="advice-sub" id="advice-forecast-sub">Waiting for readings...</div>
+          </div>
+          <div class="advice-item">
+            <div class="advice-label">Sensor check</div>
+            <div class="advice-value" id="advice-sensors">--</div>
+            <div class="advice-sub" id="advice-sensors-sub">Waiting for readings...</div>
+          </div>
+          <div class="advice-item">
+            <div class="advice-label">Recommended action</div>
+            <div class="advice-value" id="advice-stage">--</div>
+            <div class="advice-sub" id="advice-stage-sub">Waiting for readings...</div>
+          </div>
+        </div>
+        <div class="advice-foot">Rules: straight-line trend of the last 60 min &bull; sensors must agree within 5 cm &bull; thresholds 60 / 80 / 85 % (same as the ESP32)</div>
+      </div>
+
+      <!-- 6. Real-Time Telemetry Trend Chart (7 cols) -->
+      <div class="card col-chart">
+        <div class="card-header">
+          <div class="card-title">
+            <span class="icon">📈</span> Live readings
+          </div>
+          <div style="font-size: 11px; color: var(--accent-cyan);">
+            Last 25 readings
+          </div>
+        </div>
+
+        <div class="chart-container">
+          <svg id="chart-svg" class="chart-svg" viewBox="0 0 700 220" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="chartGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.35" />
+                <stop offset="100%" stop-color="#0284C7" stop-opacity="0.0" />
+              </linearGradient>
+            </defs>
+
+            <!-- Blueprint Grid Lines -->
+            <line x1="50" y1="20" x2="685" y2="20" stroke="#1E2D4A" stroke-dasharray="3,3" />
+            <!-- FIX: lines now match app.js drawChart(): y = 185 - (pct/100) * 165 (old 80%/60% lines were at 69%/48%) -->
+            <line x1="50" y1="45" x2="685" y2="45" stroke="rgba(239, 68, 68, 0.3)" stroke-dasharray="3,3" />
+            <line x1="50" y1="53" x2="685" y2="53" stroke="rgba(249, 115, 22, 0.25)" stroke-dasharray="3,3" />
+            <line x1="50" y1="86" x2="685" y2="86" stroke="rgba(234, 179, 8, 0.25)" stroke-dasharray="3,3" />
+            <line x1="50" y1="185" x2="685" y2="185" stroke="#1E2D4A" />
+
+            <!-- Y Axis Percentage Markers -->
+            <text x="12" y="24" fill="#64748B" font-size="10" font-family="sans-serif">100%</text>
+            <text x="12" y="44" fill="#F87171" font-size="9" font-family="sans-serif">85%</text>
+            <text x="12" y="57" fill="#FB923C" font-size="9" font-family="sans-serif">80%</text>
+            <text x="12" y="90" fill="#FDE047" font-size="9" font-family="sans-serif">60%</text>
+            <text x="12" y="189" fill="#64748B" font-size="10" font-family="sans-serif">0%</text>
+
+            <!-- Area and Line Paths -->
+            <path id="chart-area-path" fill="url(#chartGradient)" d="" />
+            <path id="chart-line-path" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="" />
+
+            <!-- Active Data Point Marker -->
+            <circle id="chart-point-active" cx="-20" cy="-20" r="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="3" />
+
+            <!-- Waiting Text -->
+            <text id="chart-empty-text" x="350" y="110" text-anchor="middle" fill="#94A3B8" font-size="12" font-family="sans-serif">
+              Connecting to real-time hardware telemetry stream...
+            </text>
+          </svg>
+        </div>
+      </div>
+      <div class="card col-log">
+        <div class="card-header"><div class="card-title">Latest alerts</div><a class="card-link" href="#alerts">All alerts →</a></div>
+        <div id="ov-alerts" class="feed compact"></div>
+      </div>
       <!-- 4. Sensor Diagnostics Matrix (Full Width 12 cols) -->
       <div class="card col-sensors">
         <div class="card-header">
           <div class="card-title">
-            <span class="icon">📡</span> All-Sensors Live Hardware Health & Diagnostic Matrix
-          </div>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <button id="btn-toggle-dual-sensors" class="btn-toggle-dual" title="Activate Dual HC-SR04 Sensors on hardware">
-              ⚡ Enable Dual Sensors
-            </button>
-            <button id="btn-toggle-rgb" class="btn-toggle-dual" style="border-color: rgba(234, 179, 8, 0.4); color: #FBBF24;" title="Invert RGB LED Polarity (Common Cathode GND vs Common Anode 3.3V)">
-              🎨 Invert LED Polarity
-            </button>
-            <div style="font-size: 11px; color: var(--text-muted);">
-              ESP32 GPIO Pins
-            </div>
+            <span class="icon">📡</span> Sensor &amp; Node Health
           </div>
         </div>
 
@@ -232,7 +312,7 @@
           <div id="node-card" class="sensor-card active">
             <div class="sensor-top">
               <div class="sensor-name">Node Core & Network</div>
-              <div class="sensor-state-pill ok">ACTIVE</div>
+              <div id="node-status" class="sensor-state-pill fault">WAITING</div>
             </div>
             <div style="display: flex; gap: 16px; align-items: baseline;">
               <div>
@@ -242,63 +322,29 @@
             </div>
             <div class="sensor-details">
               <span>Heartbeat: <b id="node-latency" style="color: #38BDF8;">Online</b></span>
-              <span>SIM800L: Armed</span>
+              <span>SMS: see Contacts page</span>
             </div>
           </div>
 
         </div>
       </div>
+      </div>
+    </section>
 
-      <!-- 5. AUTHORIZED OPERATOR CONTROL CENTER & EMERGENCY DISPATCH CONSOLE -->
-      <div class="card col-operator-center" id="operator-center-card">
-        <div class="card-header" style="flex-wrap: wrap; gap: 12px;">
-          <div class="card-title">
-            <span class="icon">🛡️</span> Authorized Operator Control Center & Emergency Dispatch
-          </div>
-          <div class="operator-auth-bar">
-            <div id="operator-auth-status" class="operator-badge locked">
-              <span class="dot-auth"></span>
-              <span id="operator-auth-label">🔒 ACCESS LOCKED (Read-Only Mode)</span>
-            </div>
-            <div id="mqtt-status-pill" class="operator-badge mqtt-connecting" title="Click to reconnect MQTT WebSocket" style="cursor: pointer;">
-              <span class="dot-auth"></span>
-              <span id="mqtt-status-label">MQTT: Connecting...</span>
-            </div>
-            <button id="btn-add-operator-modal" class="btn-auth-add" style="display: none;" title="Provision another engineer in Supabase">
-              ➕ Add Operator
-            </button>
-            <button id="btn-toggle-auth" class="btn-auth-toggle">
-              🔐 Operator Login
-            </button>
-          </div>
-        </div>
-
-        <div class="operator-workspace-wrapper">
-          <!-- Security Lock Overlay (visible when unauthorized) -->
-          <div id="operator-lock-overlay" class="operator-lock-overlay">
-            <div class="lock-overlay-content">
-              <div class="lock-icon">🔒</div>
-              <h3>Operator Authorization Required</h3>
-              <p>Manual sluice gate controls and cellular SMS broadcast lists are locked to protect dam operations from unauthorized overrides. Sign in with your verified Supabase operator account to unlock actuators.</p>
-              <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-                <button id="btn-unlock-prompt" class="btn-unlock-primary">
-                  🔑 Sign In with Supabase
-                </button>
-                <button id="btn-register-prompt" class="btn-unlock-secondary">
-                  ➕ Register New Operator
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Authorized Operator Workspace Grid -->
-          <div class="operator-grid">
-
+    <section class="page" data-page="control" id="page-control" hidden>
+      <div class="dashboard-grid">
+      <div class="card span-12 guest-only locked-card">
+        <div class="lock-icon">🔒</div>
+        <h3>Operator sign-in needed</h3>
+        <p>Gate controls are locked so that only approved operators can move the gate.</p>
+        <button type="button" class="btn-unlock-primary" data-open-auth>Sign in</button>
+      </div>
+      <div class="card span-7 operator-only panel-card">
             <!-- Left Subpanel: Manual Sluice Gate Control Deck -->
             <div class="operator-subpanel">
               <div class="subpanel-header">
                 <div class="subpanel-title">
-                  <span>⚙️</span> Manual Sluice Gate Actuator Override
+                  <span>⚙️</span> Gate controls
                 </div>
                 <span class="badge-safe-limit">⚠️ Physical Clamp: 50% Max</span>
               </div>
@@ -327,7 +373,7 @@
               <div class="safety-notice-box">
                 <span class="notice-icon">🛡️</span>
                 <div class="notice-text">
-                  <strong>Hardware Safety Protocol:</strong> Sluice gate physical travel is hard-capped at <strong>50% (90° servo travel)</strong> to prevent downstream flood surge waves. All commands are audited to Supabase and published directly via MQTT.
+                  <strong>Hardware Safety Protocol:</strong> Sluice gate physical travel is hard-capped at <strong>50% (90° servo travel)</strong> to prevent downstream flood surge waves. The node confirms each command before it is shown as done.
                 </div>
               </div>
 
@@ -416,14 +462,128 @@
                 <span id="cmd-feedback-text">Awaiting operator command dispatch...</span>
               </div>
             </div>
+      </div>
+      <div class="card span-5 operator-only">
+        <div class="card-header"><div class="card-title">Command history</div><button type="button" class="btn-small" data-refresh="commands">Refresh</button></div>
+        <div id="cmd-tracker" class="cmd-tracker" hidden></div>
+        <p class="hint">A command is done only when the dam node confirms it.</p>
+        <div id="cmd-history" class="feed"></div>
+      </div>
+      </div>
+    </section>
 
+    <section class="page" data-page="reports" id="page-reports" hidden>
+      <div class="dashboard-grid">
+      <div class="card span-7">
+        <div class="card-header"><div class="card-title">Flood reports from residents</div><button type="button" class="btn-small" data-refresh="reports">Refresh</button></div>
+        <div class="filter-row" id="report-filters" role="group" aria-label="Report status">
+          <button type="button" class="chip active" data-report-filter="PENDING">Waiting</button>
+          <button type="button" class="chip" data-report-filter="VERIFIED">Verified</button>
+          <button type="button" class="chip" data-report-filter="RESOLVED">Resolved</button>
+          <button type="button" class="chip" data-report-filter="REJECTED">Rejected</button>
+          <button type="button" class="chip" data-report-filter="ALL">All</button>
+        </div>
+        <p class="hint guest-only">Sign in as an operator to verify or reject reports.</p>
+        <div id="report-list" class="feed"></div>
+      </div>
+      <div class="card span-5">
+        <div class="card-header"><div class="card-title">Community messages</div><button type="button" class="btn-small" data-refresh="community">Refresh</button></div>
+        <div id="community-list" class="feed chat-feed"></div>
+        <form id="form-community" class="inline-form operator-only">
+          <label class="sr-only" for="community-text">Official message</label>
+          <input id="community-text" class="modal-input" maxlength="500" placeholder="Post an official message to residents" autocomplete="off">
+          <button type="submit" class="btn-primary">Post</button>
+        </form>
+      </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="alerts" id="page-alerts" hidden>
+      <div class="dashboard-grid">
+      <div class="card span-7">
+        <div class="card-header"><div class="card-title">Alert history</div><button type="button" class="btn-small" data-refresh="alerts">Refresh</button></div>
+        <div class="filter-row" id="alert-filters" role="group" aria-label="Alert stage">
+          <button type="button" class="chip active" data-alert-filter="ALL">All</button>
+          <button type="button" class="chip" data-alert-filter="DANGER">Danger</button>
+          <button type="button" class="chip" data-alert-filter="CLEAR_AREA">Clear area</button>
+          <button type="button" class="chip" data-alert-filter="PRE_WARNING">Pre-warning</button>
+          <button type="button" class="chip" data-alert-filter="NORMAL">All clear</button>
+        </div>
+        <div id="alert-list" class="feed"></div>
+      </div>
+      <div class="card span-5">
+        <div class="card-header"><div class="card-title">Send a public alert</div></div>
+        <p class="hint guest-only">Sign in as an operator to send alerts to residents.</p>
+        <form id="form-alert" class="stack-form operator-only">
+          <p class="warn-note">This reaches every resident using the public app. It does not move the gate or send SMS.</p>
+          <label for="alert-stage">Stage</label>
+          <select id="alert-stage" class="modal-input">
+            <option value="PRE_WARNING">Pre-warning</option>
+            <option value="CLEAR_AREA">Clear area</option>
+            <option value="DANGER">Danger</option>
+            <option value="NORMAL">All clear</option>
+          </select>
+          <label for="alert-message">Message</label>
+          <textarea id="alert-message" class="modal-input" rows="4" maxlength="400"></textarea>
+          <div class="form-foot"><span id="alert-count" class="hint"></span><button type="submit" class="btn-primary">Review and send</button></div>
+          <div id="alert-status" class="form-status" role="status"></div>
+        </form>
+      </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="history" id="page-history" hidden>
+      <div class="dashboard-grid">
+      <div class="card span-12">
+        <div class="card-header"><div class="card-title">Water level history</div><div class="filter-row tight" id="history-ranges" role="group" aria-label="Time range">
+          <button type="button" class="chip" data-hours="6">6 hours</button>
+          <button type="button" class="chip active" data-hours="24">24 hours</button>
+          <button type="button" class="chip" data-hours="168">7 days</button>
+          <button type="button" class="chip" data-hours="720">30 days</button>
+          <button type="button" class="btn-small" id="btn-history-csv">Download CSV</button>
+        </div></div>
+        <div class="stat-row" id="history-stats"></div>
+        <div id="history-chart" class="hchart"></div>
+        <p class="hint" id="history-note"></p>
+        <details class="table-details"><summary>Show as a table</summary><div id="history-table" class="table-scroll"></div></details>
+      </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="weather" id="page-weather" hidden>
+      <div class="dashboard-grid">
+      <div class="card span-12">
+        <div class="card-header"><div class="card-title">Weather at the dam now</div><span class="hint" id="wx-updated"></span></div>
+        <div id="wx-now" class="stat-row"></div>
+      </div>
+      <div class="card span-7">
+        <div class="card-header"><div class="card-title">Rain in the next 24 hours</div></div>
+        <div id="wx-rain" class="hchart"></div>
+      </div>
+      <div class="card span-5">
+        <div class="card-header"><div class="card-title">Next 5 days</div></div>
+        <div id="wx-days" class="wx-days"></div>
+        <p class="hint">Forecast: Open-Meteo. It is a guide only and does not control the gate.</p>
+      </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="contacts" id="page-contacts" hidden>
+      <div class="dashboard-grid">
+      <div class="card span-12 guest-only locked-card">
+        <div class="lock-icon">🔒</div>
+        <h3>Operator sign-in needed</h3>
+        <p>Phone numbers are private. Sign in as an operator to see and edit them.</p>
+        <button type="button" class="btn-unlock-primary" data-open-auth>Sign in</button>
+      </div>
+      <div class="card span-12 operator-only panel-card">
             <!-- Right Subpanel: Emergency SMS Broadcast & Contact Management -->
             <div class="operator-subpanel">
               <div class="subpanel-header">
                 <div class="subpanel-title">
-                  <span>📱</span> Emergency SMS Broadcast & Contact Directory
+                  <span>📱</span> Emergency contacts and SMS
                 </div>
-                <span id="contacts-count-badge" class="badge-contacts-count">4 Active Numbers</span>
+                <span id="contacts-count-badge" class="badge-contacts-count">0 numbers</span>
               </div>
 
               <!-- Broadcast Quick Actions -->
@@ -432,14 +592,14 @@
                   <span class="btn-icon">📢</span>
                   <div>
                     <strong>BROADCAST EMERGENCY SMS</strong>
-                    <small>Transmit flood alert to all registered contacts</small>
+                    <small>Node sends its pre-warning text to every contact</small>
                   </div>
                 </button>
                 <button id="btn-test-sms" class="btn-test-sms">
                   <span class="btn-icon">🔔</span>
                   <div>
                     <strong>PING TEST SMS</strong>
-                    <small>Test SIM800L module readiness</small>
+                    <small>Check the SMS modem works</small>
                   </div>
                 </button>
               </div>
@@ -495,104 +655,28 @@
               </div>
 
             </div>
-
-          </div>
-        </div>
+        <div id="contacts-feedback" class="cmd-feedback-box waiting"><span id="contacts-feedback-text">No SMS request sent yet.</span></div>
       </div>
-
-      <!-- Rule-based decision support (advisory only; the ESP32 controls the gate) -->
-      <div class="card col-advice" id="advice-card">
-        <div class="card-header">
-          <div class="card-title">
-            <span class="icon">🧭</span> Rule-Based Advice
-          </div>
-          <div style="font-size: 11px; color: var(--text-muted);" id="advice-updated">
-            Advisory only &bull; the ESP32 controls the gate
-          </div>
-        </div>
-        <div class="advice-grid">
-          <div class="advice-item">
-            <div class="advice-label">1-hour trend forecast</div>
-            <div class="advice-value" id="advice-forecast">--</div>
-            <div class="advice-sub" id="advice-forecast-sub">Waiting for readings...</div>
-          </div>
-          <div class="advice-item">
-            <div class="advice-label">Sensor check</div>
-            <div class="advice-value" id="advice-sensors">--</div>
-            <div class="advice-sub" id="advice-sensors-sub">Waiting for readings...</div>
-          </div>
-          <div class="advice-item">
-            <div class="advice-label">Recommended action</div>
-            <div class="advice-value" id="advice-stage">--</div>
-            <div class="advice-sub" id="advice-stage-sub">Waiting for readings...</div>
-          </div>
-        </div>
-        <div class="advice-foot">Rules: straight-line trend of the last 60 min &bull; sensors must agree within 5 cm &bull; thresholds 60 / 80 / 85 % (same as the ESP32)</div>
       </div>
+    </section>
 
-      <!-- 6. Real-Time Telemetry Trend Chart (7 cols) -->
-      <div class="card col-chart">
-        <div class="card-header">
-          <div class="card-title">
-            <span class="icon">📈</span> Live Water Capacity Stream
-          </div>
-          <div style="font-size: 11px; color: var(--accent-cyan);">
-            Real readings time-series from Supabase
-          </div>
-        </div>
-
-        <div class="chart-container">
-          <svg id="chart-svg" class="chart-svg" viewBox="0 0 700 220" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="chartGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.35" />
-                <stop offset="100%" stop-color="#0284C7" stop-opacity="0.0" />
-              </linearGradient>
-            </defs>
-
-            <!-- Blueprint Grid Lines -->
-            <line x1="50" y1="20" x2="685" y2="20" stroke="#1E2D4A" stroke-dasharray="3,3" />
-            <!-- FIX: lines now match app.js drawChart(): y = 185 - (pct/100) * 165 (old 80%/60% lines were at 69%/48%) -->
-            <line x1="50" y1="45" x2="685" y2="45" stroke="rgba(239, 68, 68, 0.3)" stroke-dasharray="3,3" />
-            <line x1="50" y1="53" x2="685" y2="53" stroke="rgba(249, 115, 22, 0.25)" stroke-dasharray="3,3" />
-            <line x1="50" y1="86" x2="685" y2="86" stroke="rgba(234, 179, 8, 0.25)" stroke-dasharray="3,3" />
-            <line x1="50" y1="185" x2="685" y2="185" stroke="#1E2D4A" />
-
-            <!-- Y Axis Percentage Markers -->
-            <text x="12" y="24" fill="#64748B" font-size="10" font-family="sans-serif">100%</text>
-            <text x="12" y="44" fill="#F87171" font-size="9" font-family="sans-serif">85%</text>
-            <text x="12" y="57" fill="#FB923C" font-size="9" font-family="sans-serif">80%</text>
-            <text x="12" y="90" fill="#FDE047" font-size="9" font-family="sans-serif">60%</text>
-            <text x="12" y="189" fill="#64748B" font-size="10" font-family="sans-serif">0%</text>
-
-            <!-- Area and Line Paths -->
-            <path id="chart-area-path" fill="url(#chartGradient)" d="" />
-            <path id="chart-line-path" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="" />
-
-            <!-- Active Data Point Marker -->
-            <circle id="chart-point-active" cx="-20" cy="-20" r="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="3" />
-
-            <!-- Waiting Text -->
-            <text id="chart-empty-text" x="350" y="110" text-anchor="middle" fill="#94A3B8" font-size="12" font-family="sans-serif">
-              Connecting to real-time hardware telemetry stream...
-            </text>
-          </svg>
-        </div>
-      </div>
-
-      <!-- 7. Raw Hardware Packet Inspector (5 cols) -->
+    <section class="page" data-page="system" id="page-system" hidden>
+      <div class="dashboard-grid">
+      <!-- 7. Raw Latest reading (raw) (5 cols) -->
       <div class="card col-log">
         <div class="card-header">
           <div class="card-title">
-            <span class="icon">💻</span> Hardware Packet Inspector
+            <span class="icon">💻</span> Latest reading (raw)
           </div>
           <div style="font-size: 11px; color: var(--text-muted);">
-            Zero Mock Data &bull; Live Payload
+            As stored in the database
           </div>
         </div>
 
         <div id="raw-log" class="raw-log-box" style="height: 140px;">Awaiting first live hardware packet from Supabase readings table...</div>
-
+      </div>
+      <div class="card span-7">
+        <div class="card-header"><div class="card-title">Google Sheets</div></div>
         <!-- Google Sheets Real-Time Telemetry Bridge -->
         <div class="google-sheets-card-wrap">
           <div class="sheets-header-row">
@@ -639,8 +723,22 @@
           </div>
         </div>
       </div>
-
-    </div>
+      <div class="card span-5 operator-only">
+        <div class="card-header"><div class="card-title">Node setup</div></div>
+        <p class="hint">For wiring and calibration only. Both send a command to the dam node.</p>
+        <div class="stack-form">
+          <button id="btn-toggle-dual-sensors" class="btn-toggle-dual" type="button">Turn on both water sensors</button>
+          <button id="btn-toggle-rgb" class="btn-toggle-dual" type="button">Invert warning light polarity</button>
+        </div>
+        <div id="system-feedback" class="form-status" role="status"></div>
+      </div>
+      <div class="card span-7 operator-only">
+        <div class="card-header"><div class="card-title">Audit log</div><button type="button" class="btn-small" data-refresh="audit">Refresh</button></div>
+        <p class="hint">Who did what. Only administrators can read this.</p>
+        <div id="audit-list" class="feed"></div>
+      </div>
+      </div>
+    </section>
 
   </main>
 
@@ -649,7 +747,7 @@
     <div class="modal-box modal-box-auth">
       <div class="modal-header">
         <div class="modal-title">
-          <span>🔐</span> Supabase Operator Security Authentication
+          <span>🔐</span> Operator sign in
         </div>
         <button id="btn-modal-close" class="btn-modal-close" type="button">&times;</button>
       </div>
@@ -657,10 +755,10 @@
       <!-- Auth Modal Tabs -->
       <div class="auth-tabs">
         <button id="tab-btn-signin" class="auth-tab-btn active" type="button">
-          <span>🔑</span> Sign In as Operator
+          <span>🔑</span> Sign in
         </button>
         <button id="tab-btn-signup" class="auth-tab-btn" type="button">
-          <span>➕</span> Register New Operator
+          <span>➕</span> Request an account
         </button>
       </div>
 
@@ -668,13 +766,13 @@
         <!-- 1. SIGN IN TAB CONTENT -->
         <div id="tab-content-signin" class="auth-tab-content active">
           <p class="modal-desc">
-            Sign in with your verified Supabase operator account to unlock manual spillway gate actuators and emergency dispatch.
+            Sign in with your approved operator account to control the gate, review flood reports and send alerts.
           </p>
 
           <form id="form-operator-signin" onsubmit="return false;">
             <div class="form-group-modal">
               <label for="signin-email">Operator Email Address:</label>
-              <input type="email" id="signin-email" class="modal-input" placeholder="e.g. adrian.operator@gmail.com" required autocomplete="username">
+              <input type="email" id="signin-email" class="modal-input" placeholder="e.g. name@irrigation.gov.lk" required autocomplete="username">
             </div>
 
             <div class="form-group-modal">
@@ -690,7 +788,7 @@
 
             <div class="modal-actions-bar">
               <button type="submit" id="btn-submit-signin" class="btn-primary">
-                🚀 Sign In with Supabase
+                Sign in
               </button>
             </div>
           </form>
@@ -706,12 +804,12 @@
           <form id="form-operator-signup" onsubmit="return false;">
             <div class="form-group-modal">
               <label for="signup-name">Full Name & Designation:</label>
-              <input type="text" id="signup-name" class="modal-input" placeholder="e.g. Eng. Adrian (Chief Dam Controller)" required>
+              <input type="text" id="signup-name" class="modal-input" placeholder="e.g. Duty Engineer" required>
             </div>
 
             <div class="form-group-modal">
               <label for="signup-email">Official Email Address:</label>
-              <input type="email" id="signup-email" class="modal-input" placeholder="e.g. adrian.operator@gmail.com" required autocomplete="username">
+              <input type="email" id="signup-email" class="modal-input" placeholder="e.g. name@irrigation.gov.lk" required autocomplete="username">
             </div>
 
             <div class="form-group-modal">
@@ -725,7 +823,7 @@
 
             <div class="modal-actions-bar" style="justify-content: flex-end;">
               <button type="submit" id="btn-submit-signup" class="btn-primary" style="background: linear-gradient(135deg, #10B981 0%, #059669 100%);">
-                ➕ Register Operator in Supabase
+                Request account
               </button>
             </div>
           </form>
@@ -733,20 +831,26 @@
       </div>
     </div>
   </div>
+  <div id="confirm-modal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h3 id="confirm-title"></h3>
+      <p id="confirm-body"></p>
+      <div class="form-foot">
+        <button type="button" class="btn-secondary" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn-primary" id="confirm-ok">Continue</button>
+      </div>
+    </div>
+  </div>
 
-  <!-- Footer -->
   <footer>
-    <div style="max-width: 1400px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-      <div>
-        <strong>SDAS Web Dashboard v2.1</strong> &bull; Tabbowa Dam (Puttalam) Telemetry System
-      </div>
-      <div>
-        Connected to Supabase Project: <code style="color: var(--accent-cyan);">gpxakbveqnzqqpxvtkgf</code>
-      </div>
+    <div class="footer-row">
+      <div><strong>SDAS Dashboard v3.0</strong> &bull; Tabbowa Dam, Puttalam</div>
+      <div>Emergency: Disaster Management Centre <strong>117</strong></div>
     </div>
   </footer>
 
   <script src="rule_advisor.js"></script>
   <script src="app.js"></script>
+  <script src="console.js"></script>
 </body>
 </html>

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../supabaseClient';
+import { logAudit } from '../commandService';
 import { ClipboardReportIcon, MapPinIcon, CheckShieldIcon } from '../Icons';
 
 const STORAGE_KEY = 'sdas_real_flood_reports_v2';
@@ -112,79 +113,42 @@ export default function FloodReportsScreen({ operatorUser }) {
     }
   };
 
-  // 3. Verify Report Action (Permanent status update)
-  const handleVerify = async (report) => {
+  // 3. Verify / reject / resolve. The screen changes only after the database accepts it.
+  const setStatus = async (report, status) => {
     setIsProcessing(true);
-    const nowIso = new Date().toISOString();
-
-    // 3a. Update local state immediately so UI updates in-place
-    const updatedReports = reports.map((r) =>
-      r.id === report.id ? { ...r, status: 'VERIFIED', verified_at: nowIso } : r
-    );
-    setReports(updatedReports);
-    await saveReportsLocally(updatedReports);
-
-    if (selectedReport && selectedReport.id === report.id) {
-      setSelectedReport({ ...selectedReport, status: 'VERIFIED', verified_at: nowIso });
+    const change = { status };
+    if (status !== 'RESOLVED') {
+      change.verified_by = operatorUser?.id || null;
+      change.verified_at = new Date().toISOString();
     }
-
-    // 3b. Push update to Supabase
-    // FIX: the app always said "Alert Dispatched ... advisory sent to citizens within X km", even when
-    // the save failed, and no advisory is sent from here. It now reports what really happened.
-    let saveError = null;
+    let failure = null;
     try {
-      const { error } = await supabase
-        .from('flood_reports')
-        .update({
-          status: 'VERIFIED',
-          verified_by: operatorUser?.id || null,
-          verified_at: nowIso
-        })
-        .eq('id', report.id);
-      if (error) saveError = error.message;
+      // select() returns the changed rows: without permission an update reports no error but changes nothing
+      const { data, error } = await supabase.from('flood_reports').update(change).eq('id', report.id).select('id');
+      if (error) failure = error.message;
+      else if (!data || data.length === 0) failure = 'your account could not change this report';
     } catch (err) {
-      saveError = err.message || 'network error';
-    } finally {
-      setIsProcessing(false);
-      Alert.alert(
-        saveError ? 'Verified on this phone only' : '✓ Report Verified',
-        saveError
-          ? `The database update failed (${saveError}). Try again when online.`
-          : `The report from ${report.location_name} is now VERIFIED and shows as verified in the public app's community updates.`
-      );
+      failure = err.message || 'network error';
     }
+    setIsProcessing(false);
+    if (failure) {
+      Alert.alert('Not Saved', `The report was not changed: ${failure}`);
+      return;
+    }
+    const updated = reports.map((r) => (r.id === report.id ? { ...r, status } : r));
+    setReports(updated);
+    saveReportsLocally(updated);
+    setSelectedReport(null);
+    logAudit(`FLOOD_REPORT_${status}`, operatorUser, { report_id: report.id, location: report.location_name });
   };
 
-  // 4. Reject Report Action
-  const handleReject = async (report) => {
-    setIsProcessing(true);
-    const updatedReports = reports.map((r) =>
-      r.id === report.id ? { ...r, status: 'REJECTED' } : r
-    );
-    setReports(updatedReports);
-    await saveReportsLocally(updatedReports);
-    setSelectedReport(null);
-
-    let saveError = null;
-    try {
-      const { error } = await supabase
-        .from('flood_reports')
-        .update({
-          status: 'REJECTED',
-          verified_by: operatorUser?.id || null,
-          verified_at: new Date().toISOString()
-        })
-        .eq('id', report.id);
-      if (error) saveError = error.message;
-    } catch (e) {
-      saveError = e.message || 'network error';
-    } finally {
-      setIsProcessing(false);
-      Alert.alert(
-        saveError ? 'Rejected on this phone only' : 'Report Rejected',
-        saveError ? `The database update failed (${saveError}). Try again when online.` : 'This report has been dismissed as a false alarm.'
-      );
-    }
+  const askStatus = (report, status) => {
+    const [title, body, ok] = {
+      VERIFIED: ['Verify this report?', `"${report.location_name}" will show as a verified flood to every resident.`, 'Verify'],
+      REJECTED: ['Reject this report?', `"${report.location_name}" will not be shown as verified.`, 'Reject'],
+      RESOLVED: ['Mark as resolved?', `"${report.location_name}" will no longer show as an active flood.`, 'Mark resolved']
+    }[status];
+    Alert.alert(title, body, [{ text: 'Cancel', style: 'cancel' }, { text: ok, onPress: () => setStatus(report, status) }]);
   };
 
   const pendingCount = reports.filter((r) => r.status === 'PENDING').length;
@@ -204,8 +168,8 @@ export default function FloodReportsScreen({ operatorUser }) {
         <View style={styles.headerRow}>
           <ClipboardReportIcon size={24} color="#38BDF8" />
           <View style={{ marginLeft: 8, flex: 1 }}>
-            <Text style={styles.headerTitle}>Flood Reports Verification</Text>
-            <Text style={styles.headerSub}>Verify Citizen Flood Reports & Dispatch Geofenced Alerts</Text>
+            <Text style={styles.headerTitle}>Flood Reports</Text>
+            <Text style={styles.headerSub}>Check reports from residents before they show as verified</Text>
           </View>
         </View>
       </View>
@@ -264,7 +228,7 @@ export default function FloodReportsScreen({ operatorUser }) {
               {activeTab === 'PENDING'
                 ? 'No pending citizen flood reports awaiting verification. When a report is submitted in the Public App, it will appear here.'
                 : activeTab === 'VERIFIED'
-                ? 'No reports verified yet. Verified reports will remain stored here with notification history.'
+                ? 'No reports verified yet.'
                 : 'No flood reports in the system. Use the Public App to submit a real flood report.'}
             </Text>
           </View>
@@ -276,7 +240,7 @@ export default function FloodReportsScreen({ operatorUser }) {
                   <View
                     style={[
                       styles.indicatorDot,
-                      { backgroundColor: item.status === 'VERIFIED' ? '#10B981' : '#EF4444' }
+                      { backgroundColor: { PENDING: '#FBBF24', VERIFIED: '#EF4444', RESOLVED: '#10B981' }[item.status] || '#64748B' }
                     ]}
                   />
                   <Text style={styles.locationTitle} numberOfLines={1}>
@@ -306,15 +270,17 @@ export default function FloodReportsScreen({ operatorUser }) {
                 {item.status === 'PENDING' ? (
                   <TouchableOpacity
                     style={styles.verifyBtn}
-                    onPress={() => handleVerify(item)}
+                    onPress={() => askStatus(item, 'VERIFIED')}
                     disabled={isProcessing}
                   >
-                    <Text style={styles.verifyBtnText}>✓ Verify & Alert</Text>
+                    <Text style={styles.verifyBtnText}>✓ Verify</Text>
                   </TouchableOpacity>
                 ) : (
                   <View style={styles.verifiedTag}>
-                    <CheckShieldIcon size={16} color="#34D399" />
-                    <Text style={styles.verifiedTagText}>✓ Verified & Dispatched</Text>
+                    {item.status === 'VERIFIED' ? <CheckShieldIcon size={16} color="#34D399" /> : null}
+                    <Text style={[styles.verifiedTagText, item.status === 'REJECTED' && { color: '#FCA5A5' }]}>
+                      {item.status.charAt(0) + item.status.slice(1).toLowerCase()}
+                    </Text>
                   </View>
                 )}
               </View>
@@ -416,7 +382,7 @@ export default function FloodReportsScreen({ operatorUser }) {
                   <>
                     <TouchableOpacity
                       style={styles.modalRejectBtn}
-                      onPress={() => handleReject(selectedReport)}
+                      onPress={() => askStatus(selectedReport, 'REJECTED')}
                       disabled={isProcessing}
                     >
                       <Text style={styles.modalRejectText}>Reject</Text>
@@ -424,16 +390,24 @@ export default function FloodReportsScreen({ operatorUser }) {
 
                     <TouchableOpacity
                       style={styles.modalVerifyBtn}
-                      onPress={() => handleVerify(selectedReport)}
+                      onPress={() => askStatus(selectedReport, 'VERIFIED')}
                       disabled={isProcessing}
                     >
                       {isProcessing ? (
                         <ActivityIndicator color="#FFFFFF" />
                       ) : (
-                        <Text style={styles.modalVerifyText}>✓ Verify & Alert Radius</Text>
+                        <Text style={styles.modalVerifyText}>✓ Verify</Text>
                       )}
                     </TouchableOpacity>
                   </>
+                ) : selectedReport.status === 'VERIFIED' ? (
+                  <TouchableOpacity
+                    style={styles.modalVerifyBtn}
+                    onPress={() => askStatus(selectedReport, 'RESOLVED')}
+                    disabled={isProcessing}
+                  >
+                    <Text style={styles.modalVerifyText}>Mark resolved</Text>
+                  </TouchableOpacity>
                 ) : (
                   <TouchableOpacity
                     style={styles.modalDoneBtn}
@@ -502,7 +476,7 @@ const styles = StyleSheet.create({
   cardHeaderLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   indicatorDot: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
   locationTitle: { fontSize: 15, fontWeight: '700', color: '#F8FAFC', flex: 1 },
-  cardTime: { fontSize: 11, color: '#64748B', fontWeight: '600' },
+  cardTime: { marginLeft: 8, fontSize: 11, color: '#64748B', fontWeight: '600' },
   descText: { fontSize: 13, color: '#CBD5E1', lineHeight: 18, marginTop: 6 },
   userSubtext: { fontSize: 10, color: '#64748B', marginTop: 6, marginBottom: 12 },
 

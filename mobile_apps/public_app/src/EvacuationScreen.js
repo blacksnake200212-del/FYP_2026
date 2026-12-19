@@ -6,15 +6,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { useThemed } from './theme';
 import { FadeInView, PressableScale } from './brand/motion';
-import { EMERGENCY_NUMBERS, SAFE_PLACES, STAGE_STEPS, GO_BAG, BEFORE_LEAVING } from './safetyInfo';
+import { EMERGENCY_NUMBERS, SAFE_PLACES } from './safetyInfo';
 import { calculateDistanceKm } from './locationService';
 
 const STAGE_UI = {
-  NORMAL: { title: 'Normal', color: '#16A34A', bg: '#DCFCE7' },
-  PRE_WARNING: { title: 'Pre-Warning', color: '#CA8A04', bg: '#FEF3C7' },
-  CLEAR_AREA: { title: 'Clear Area', color: '#EA580C', bg: '#FFEDD5' },
-  DANGER: { title: 'DANGER', color: '#DC2626', bg: '#FEE2E2' },
-  SENSOR_FAULT: { title: 'Sensor fault', color: '#2563EB', bg: '#EFF6FF' }
+  NORMAL: { color: '#16A34A', bg: '#DCFCE7' },
+  PRE_WARNING: { color: '#CA8A04', bg: '#FEF3C7' },
+  CLEAR_AREA: { color: '#EA580C', bg: '#FFEDD5' },
+  DANGER: { color: '#DC2626', bg: '#FEE2E2' },
+  SENSOR_FAULT: { color: '#2563EB', bg: '#EFF6FF' }
 };
 
 export function callNumber(number) {
@@ -25,12 +25,12 @@ function openDirections(lat, lon) {
   Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=walking`).catch(() => {});
 }
 
-export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, isLive = false, onBack }) {
+export default function EvacuationScreen({ t, alertKey, waterLevel = 0, isLive = false, onBack }) {
   const { styles, c, dark } = useThemed(lightStyles);
   const [places, setPlaces] = useState(SAFE_PLACES.map((p) => ({ ...p, km: null })));
   const [checked, setChecked] = useState({});
-  const stage = STAGE_UI[alertKey] ? alertKey : 'NORMAL';
-  const ui = STAGE_UI[stage];
+  const stage = STAGE_UI[alertKey] ? alertKey : 'NORMAL'; // no reading yet: show the general advice
+  const ui = alertKey ? STAGE_UI[stage] : { color: '#475569', bg: '#F1F5F9' };
 
   // Sort safe places by distance when location permission is already given (never asks here).
   useEffect(() => {
@@ -59,7 +59,7 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
         <TouchableOpacity onPress={onBack} style={styles.backBtn}>
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Stay Safe</Text>
+        <Text style={styles.headerTitle}>{t.staySafe}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -67,9 +67,9 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
         <FadeInView>
           <View style={[styles.stageCard, { backgroundColor: c(ui.bg, 'bg'), borderColor: ui.color }]}>
             <Text style={[styles.stageLabel, { color: ui.color }]}>
-              {isLive ? `NOW: ${ui.title}  •  ${Math.round(waterLevel)}%` : `LAST KNOWN: ${ui.title}  •  not live`}
+              {!alertKey ? t.noStage : isLive ? t.nowStage(t.stage[stage], Math.round(waterLevel)) : t.lastStage(t.stage[stage])}
             </Text>
-            {STAGE_STEPS[stage].map((s) => (
+            {(alertKey ? t.steps[stage] : t.steps.NORMAL.slice(1)).map((s) => (
               <View key={s} style={styles.stepRow}>
                 <Text style={[styles.stepDot, { color: ui.color }]}>●</Text>
                 <Text style={styles.stepText}>{s}</Text>
@@ -80,13 +80,13 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
 
         {/* Emergency calls */}
         <FadeInView delay={80}>
-          <Text style={styles.section}>Emergency calls</Text>
+          <Text style={styles.section}>{t.emergencyCalls}</Text>
           <View style={styles.callGrid}>
             {EMERGENCY_NUMBERS.map((e) => (
               <PressableScale key={e.number} containerStyle={styles.callCell} style={styles.callBtn} onPress={() => callNumber(e.number)}>
                 <Text style={styles.callIcon}>{e.icon}</Text>
                 <Text style={styles.callNumber}>{e.number}</Text>
-                <Text style={styles.callName} numberOfLines={2}>{e.name}</Text>
+                <Text style={styles.callName}>{t.phone[e.number]}</Text>
               </PressableScale>
             ))}
           </View>
@@ -94,18 +94,17 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
 
         {/* Safe places */}
         <FadeInView delay={160}>
-          <Text style={styles.section}>Safe places</Text>
+          <Text style={styles.section}>{t.safePlaces}</Text>
           {places.length === 0 ? (
             <View style={styles.card}>
               <Text style={styles.cardText}>
-                Safe places have not been added to the app yet. Listen to your Grama Niladhari and the DMC for the
-                evacuation centre. Go to higher ground away from the river.
+                {t.noSafePlaces}
               </Text>
               <TouchableOpacity
                 style={styles.mapBtn}
                 onPress={() => Linking.openURL('https://www.google.com/maps/search/school+OR+temple+near+me').catch(() => {})}
               >
-                <Text style={styles.mapBtnText}>Find nearby schools & temples on the map ↗</Text>
+                <Text style={styles.mapBtnText}>{t.findOnMap} ↗</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -113,10 +112,10 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
               <View key={p.name} style={styles.placeRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.placeName}>{p.name}</Text>
-                  <Text style={styles.placeNote}>{[p.note, p.km != null ? `${p.km} km away` : null].filter(Boolean).join('  •  ')}</Text>
+                  <Text style={styles.placeNote}>{[p.note, p.km != null ? t.kmAway(p.km) : null].filter(Boolean).join('  •  ')}</Text>
                 </View>
                 <TouchableOpacity style={styles.goBtn} onPress={() => openDirections(p.latitude, p.longitude)}>
-                  <Text style={styles.goBtnText}>Go ↗</Text>
+                  <Text style={styles.goBtnText}>{t.go} ↗</Text>
                 </TouchableOpacity>
               </View>
             ))
@@ -125,9 +124,9 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
 
         {/* Emergency bag */}
         <FadeInView delay={240}>
-          <Text style={styles.section}>Emergency bag (tap to tick)</Text>
+          <Text style={styles.section}>{t.bagTitle}</Text>
           <View style={styles.card}>
-            {GO_BAG.map((item) => (
+            {t.bag.map((item) => (
               <TouchableOpacity key={item} style={styles.checkRow} onPress={() => setChecked((p) => ({ ...p, [item]: !p[item] }))}>
                 <View style={[styles.checkBox, checked[item] && styles.checkBoxOn]}>
                   {checked[item] && <Text style={styles.checkMark}>✓</Text>}
@@ -137,9 +136,9 @@ export default function EvacuationScreen({ alertKey = 'NORMAL', waterLevel = 0, 
             ))}
           </View>
 
-          <Text style={styles.section}>Before you leave home</Text>
+          <Text style={styles.section}>{t.beforeLeaving}</Text>
           <View style={styles.card}>
-            {BEFORE_LEAVING.map((s) => (
+            {t.leaving.map((s) => (
               <View key={s} style={styles.stepRow}>
                 <Text style={[styles.stepDot, { color: c('#0284C7') }]}>●</Text>
                 <Text style={styles.cardText}>{s}</Text>

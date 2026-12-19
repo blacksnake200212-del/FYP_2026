@@ -6,6 +6,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { SUPABASE_CONFIG } from './supabaseClient';
 import { APP_VERSION } from './updateService';
+import { translations } from './i18n';
 
 // EAS project id (needed by getExpoPushTokenAsync in standalone APK builds)
 let EAS_PROJECT_ID = 'f1d29dc5-1b3d-4e26-8992-93d1fed12716';
@@ -17,15 +18,22 @@ try {
   // expo-constants ships with expo; keep the app.json value if it cannot be read
 }
 
-// Configure foreground notification behavior
+// The same alert can arrive twice while the app is open: as a push and through realtime.
+// Show it once.
+const shownAlerts = new Set();
+
 Notifications.setNotificationHandler({
-  // FIX: shouldShowAlert is deprecated in expo-notifications (SDK 53+); use banner + list
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false
-  })
+  handleNotification: async (notification) => {
+    const id = notification?.request?.content?.data?.alertId;
+    const repeated = id != null && shownAlerts.has(String(id));
+    if (id != null) shownAlerts.add(String(id));
+    return {
+      shouldShowBanner: !repeated,
+      shouldShowList: !repeated,
+      shouldPlaySound: !repeated,
+      shouldSetBadge: false
+    };
+  }
 });
 
 /**
@@ -104,38 +112,20 @@ export async function registerForPushNotificationsAsync(language = 'en') {
   }
 }
 
-const STAGE_TEXT = {
-  PRE_WARNING: {
-    title: '⚠️ PRE-WARNING - TABBOWA DAM',
-    body: 'Reservoir reached 60%. Gate on standby. Stay alert and follow official updates.'
-  },
-  CLEAR_AREA: {
-    title: '⚠️ CLEAR THE AREA - TABBOWA DAM',
-    body: 'Reservoir reached 80%. Gate opening 20%. Leave the river banks and spillway area now.'
-  },
-  DANGER: {
-    title: '🚨 DANGER - TABBOWA DAM',
-    body: 'Reservoir reached 85%. Gate opening 50%. Move to higher ground immediately.'
-  },
-  SENSOR_FAULT: {
-    title: 'ℹ️ Dam sensor fault - Tabbowa Dam',
-    body: 'Water level reading is unavailable. Follow official advice (DMC 117).'
-  }
-};
-
 /**
- * Show a phone notification for a new alert row from Supabase (stage change).
- * Called from the app's realtime subscription, so it works while the app is open or
- * in the background. (Closed-app delivery needs the Edge Function in supabase/functions.)
+ * Show a phone notification for a new alert row from Supabase (stage change or operator alert).
+ * Called from the app's realtime subscription, so it works while the app is open or in the
+ * background. A closed app gets its message from the Edge Function in supabase/functions.
+ * NORMAL is the all-clear.
  */
-export async function showStageNotification(alertRow) {
+export async function showStageNotification(alertRow, t = translations.en) {
   try {
-    const text = STAGE_TEXT[alertRow?.stage];
-    if (!text) return; // NORMAL needs no notification
+    const title = t.alertTitle[alertRow?.stage];
+    if (!title) return;
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: text.title,
-        body: alertRow.message || text.body,
+        title: `${STAGE_ICON[alertRow.stage]} ${title} - ${t.damName}`,
+        body: alertText(alertRow, t),
         data: { stage: alertRow.stage, alertId: alertRow.id },
         sound: true
       },
@@ -146,29 +136,11 @@ export async function showStageNotification(alertRow) {
   }
 }
 
-/**
- * Trigger local test alert notification (for user demonstration)
- */
-export async function triggerLocalTestNotification(stage = 'CLEAR_AREA') {
-  try {
-    const title = stage === 'DANGER'
-      ? '🚨 CRITICAL FLOOD DANGER - TABBOWA DAM'
-      : '⚠️ CLEAR SPILLWAY AREA - TABBOWA DAM';
+const STAGE_ICON = { NORMAL: '✅', PRE_WARNING: '⚠️', CLEAR_AREA: '⚠️', DANGER: '🚨', SENSOR_FAULT: 'ℹ️' };
 
-    const body = stage === 'DANGER'
-      ? 'Reservoir breached 85% capacity. Sluice gate opened to 50%. Seek higher ground immediately.'
-      : 'Reservoir reached 80% capacity. Sluice gate opened to 20%. Evacuate riverbanks immediately.';
-
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title,
-        body,
-        data: { stage, station: 'Tabbowa Dam Station #01' },
-        sound: true
-      },
-      trigger: null // immediate
-    });
-  } catch (err) {
-    console.warn('Local test notification failed:', err.message);
-  }
+// Alert messages are stored in English. In Sinhala and Tamil the advice for the stage comes first.
+export function alertText(alertRow, t) {
+  const advice = t.stageSub[alertRow.stage] || '';
+  if (t === translations.en) return alertRow.message || advice;
+  return [advice, alertRow.message].filter(Boolean).join('\n');
 }

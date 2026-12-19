@@ -4,12 +4,11 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Modal, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { STAGE_STEPS } from './safetyInfo';
 import { callNumber } from './EvacuationScreen';
 
 const PATTERN = [0, 700, 500, 700, 500, 700, 1500];
 
-export default function DangerAlert({ visible, waterLevel = 0, gatePercent = 0, onSafe, onOpenSafety }) {
+export default function DangerAlert({ t, visible, waterLevel = 0, gatePercent = 0, onSafe, onOpenSafety }) {
   const pulse = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
 
@@ -38,11 +37,11 @@ export default function DangerAlert({ visible, waterLevel = 0, gatePercent = 0, 
         <Animated.Text style={[styles.icon, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.15] }) }] }]}>
           🚨
         </Animated.Text>
-        <Text style={styles.title}>DANGER</Text>
-        <Text style={styles.subtitle}>Tabbowa Dam is at {Math.round(waterLevel)}%{gatePercent ? `  •  gate ${gatePercent}% open` : ''}</Text>
+        <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit>{t.stage.DANGER}</Text>
+        <Text style={styles.subtitle}>{t.dangerSub(Math.round(waterLevel), gatePercent)}</Text>
 
         <View style={styles.stepsCard}>
-          {STAGE_STEPS.DANGER.map((s, i) => (
+          {t.steps.DANGER.map((s, i) => (
             <View key={s} style={styles.stepRow}>
               <Text style={styles.stepNum}>{i + 1}</Text>
               <Text style={styles.stepText}>{s}</Text>
@@ -51,13 +50,13 @@ export default function DangerAlert({ visible, waterLevel = 0, gatePercent = 0, 
         </View>
 
         <TouchableOpacity style={styles.callBtn} onPress={() => callNumber('117')} activeOpacity={0.85}>
-          <Text style={styles.callText}>📞  Call 117 (DMC)</Text>
+          <Text style={styles.callText}>📞  {t.call117}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.infoBtn} onPress={() => close(onOpenSafety)} activeOpacity={0.85}>
-          <Text style={styles.infoText}>Where to go & what to take</Text>
+          <Text style={styles.infoText}>{t.whereToGo}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.safeBtn} onPress={() => close(onSafe)} activeOpacity={0.85}>
-          <Text style={styles.safeText}>I am safe  •  stop alarm</Text>
+          <Text style={styles.safeText}>{t.iAmSafe}</Text>
         </TouchableOpacity>
         </ScrollView>
       </View>
@@ -81,5 +80,5 @@ const styles = StyleSheet.create({
   infoBtn: { alignSelf: 'stretch', borderRadius: 14, borderWidth: 2, borderColor: '#FFFFFF', paddingVertical: 14, alignItems: 'center', marginTop: 10 },
   infoText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
   safeBtn: { marginTop: 16, padding: 10 },
-  safeText: { color: '#FECACA', fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' }
+  safeText: { textAlign: 'center', color: '#FECACA', fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' }
 });

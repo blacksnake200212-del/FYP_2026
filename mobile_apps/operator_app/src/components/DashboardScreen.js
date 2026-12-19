@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
-  ActivityIndicator,
   Alert
 } from 'react-native';
 import SdasMark from '../brand/SdasMark';
@@ -25,16 +24,17 @@ import {
 } from '../Icons';
 import CircularGauge from '../CircularGauge';
 import { supabase } from '../supabaseClient';
-import { sendGateCommand } from '../commandService';
+import useLiveReading from '../useLiveReading';
+import CommandStatus, { useCommand } from './CommandStatus';
 import { trend as ruleTrend, sensorCheck as ruleSensorCheck, advice as ruleAdvice } from '../ruleAdvisor';
-
-// How often the dashboard re-checks the latest reading. Realtime alone is not enough: if the
-// websocket subscription goes quiet, the screen never sees the rows the ESP32 posts after it
-// reconnects, so it stayed on the old reading and "Node Offline". This poll is the fallback.
-const READINGS_POLL_MS = 5000;
 
 const STATE_LABELS = ['NORMAL', 'PRE_WARNING', 'CLEAR_AREA', 'DANGER', 'SENSOR_FAULT'];
 const MODE_LABELS = ['AUTO', 'MANUAL', 'EMERGENCY'];
+const MODE_LOOK = {
+  AUTO: { label: 'Automatic', color: '#34D399', bg: '#064E3B' },
+  MANUAL: { label: 'Manual', color: '#FBBF24', bg: '#451A03' },
+  EMERGENCY: { label: 'Emergency stop', color: '#F87171', bg: '#450A0A' }
+};
 
 // Turns one row of public.readings into the dashboard telemetry fields.
 function readingToTelemetry(r) {
@@ -67,54 +67,46 @@ function readingToTelemetry(r) {
   };
 }
 
-// True when `row` is not newer than what the screen already shows (same row seen again by the
-// poll, or an older row arriving late). Skipping it keeps an optimistic gate/mode update from
-// being undone by the same old row.
-function isNotNewer(row, prevUpdatedAt) {
-  if (!prevUpdatedAt || !row || !row.created_at) return false;
-  const rowMs = new Date(row.created_at).getTime();
-  const prevMs = new Date(prevUpdatedAt).getTime();
-  if (Number.isNaN(rowMs) || Number.isNaN(prevMs)) return false;
-  return rowMs <= prevMs;
-}
+const NO_READING = {
+  levelPct: 0,
+  depthM: 0,
+  gatePercent: 0,
+  alertState: 'NORMAL',
+  controlMode: 'AUTO',
+  distance1: -1,
+  distance2: -1,
+  sensorAgreed: true,
+  temperature: null,
+  humidity: null,
+  updatedAt: null,
+  hasRealData: false
+};
 
 export default function DashboardScreen({ operatorUser }) {
   const rs = useResponsive();
-  const [telemetry, setTelemetry] = useState({
-    levelPct: 0.0,
-    depthCm: 0,
-    depthM: 0.00,
-    totalHeightM: 3.00,
-    gatePercent: 0,
-    alertState: 'NORMAL',
-    controlMode: 'AUTO',
-    distance1: -1.0,
-    distance2: -1.0,
-    sensorAgreed: true,
-    temperature: null,
-    humidity: null,
-    updatedAt: null,
-    hasRealData: false
-  });
+  const { row, isLive: isHardwareLive, refresh } = useLiveReading('operator-dashboard-readings');
+  const telemetry = { totalHeightM: 3.0, ...(row ? readingToTelemetry(row) : NO_READING) };
+  const { watch, busy, send } = useCommand(operatorUser, () => refresh());
 
   const [refreshing, setRefreshing] = useState(false);
-  const [isSendingCommand, setIsSendingCommand] = useState(false);
   // Rule-based advice (advisory only; the ESP32 controls the gate)
   const [ruleInfo, setRuleInfo] = useState(null);
 
   const loadRuleAdvice = async () => {
     try {
       const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-      const { data, error } = await supabase
+      // Newest first: the server returns at most 1000 rows, and oldest-first would drop the latest ones
+      const { data: newest, error } = await supabase
         .from('readings')
         .select('created_at, level_pct, distance_1, distance_2')
         .gte('created_at', since)
-        .order('created_at', { ascending: true })
+        .order('created_at', { ascending: false })
         .limit(1000);
-      if (error || !data || data.length === 0) {
+      if (error || !newest || newest.length === 0) {
         setRuleInfo({ empty: true });
         return;
       }
+      const data = newest.slice().reverse();
       const last = data[data.length - 1];
       const level = parseFloat(last.level_pct) || 0;
       const tr = ruleTrend(data.map((r) => ({ t: new Date(r.created_at).getTime(), level: parseFloat(r.level_pct) })), level);
@@ -129,124 +121,38 @@ export default function DashboardScreen({ operatorUser }) {
     }
   };
 
-  // Puts a reading on screen unless the screen already shows that row or a newer one.
-  const applyReading = (r) => {
-    if (!r) return;
-    setTelemetry((prev) => (isNotNewer(r, prev.updatedAt) ? prev : { ...prev, ...readingToTelemetry(r) }));
-  };
-
-  // Fetch Latest REAL Readings from Supabase (Strictly NO mock data)
-  const fetchInFlight = useRef(false);
-  const fetchLatestReading = async () => {
-    if (fetchInFlight.current) return;
-    fetchInFlight.current = true;
-    try {
-      const { data, error } = await supabase
-        .from('readings')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-      if (error) throw error;
-
-      if (data && data.length > 0) {
-        applyReading(data[0]);
-      }
-    } catch (err) {
-      console.warn('Dashboard fetch error:', err.message);
-    } finally {
-      fetchInFlight.current = false;
-    }
-  };
-
   useEffect(() => {
     loadRuleAdvice();
     const adviceTimer = setInterval(loadRuleAdvice, 60000);
     return () => clearInterval(adviceTimer);
   }, []);
 
-  // Re-render on a clock as well, so "Live" turns into "Node Offline" (and back) even when no
-  // new state arrives. The live/offline check below depends on Date.now().
-  const [, setClockTick] = useState(0);
-
-  useEffect(() => {
-    fetchLatestReading();
-
-    // Fallback poll + clock tick: recovers the live readings after the ESP32 comes back even if
-    // the realtime subscription has gone quiet.
-    const pollTimer = setInterval(() => {
-      setClockTick((t) => t + 1);
-      fetchLatestReading();
-    }, READINGS_POLL_MS);
-
-    const channel = supabase
-      .channel('operator-dashboard-readings')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'readings' },
-        (payload) => applyReading(payload && payload.new)
-      )
-      .subscribe((status, err) => {
-        if (status === 'SUBSCRIBED') {
-          // (Re)joined: pick up any rows inserted while the channel was down.
-          fetchLatestReading();
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          console.warn('Dashboard realtime', status, err ? err.message : '');
-        }
-      });
-
-    return () => {
-      clearInterval(pollTimer);
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchLatestReading();
+    await refresh();
     await loadRuleAdvice();
     setRefreshing(false);
   };
 
-  // Quick Action Command Handlers (Sluice gate travel clamped to 50% max)
-  const handleCommand = async (type, desc) => {
-    setIsSendingCommand(true);
-    try {
-      const target = type === 'OPEN_50' ? 50 : type === 'OPEN_20' ? 20 : 0;
-      const result = await sendGateCommand(type, operatorUser, target);
-      if (!result.ok) {
-        Alert.alert('Command NOT Sent', `${desc} was rejected by the server: ${result.message}`);
-        return;
-      }
-
-      if (type === 'OPEN_20' || type === 'OPEN_50') {
-        setTelemetry((prev) => ({ ...prev, gatePercent: type === 'OPEN_50' ? 50 : 20, controlMode: 'MANUAL' }));
-      } else if (type === 'CLOSE') {
-        // FIX: the ESP32 treats a remote CLOSE as Manual mode (10-minute timeout)
-        setTelemetry((prev) => ({ ...prev, gatePercent: 0, controlMode: 'MANUAL' }));
-      } else if (type === 'AUTO') {
-        setTelemetry((prev) => ({ ...prev, controlMode: 'AUTO' }));
-      } else if (type === 'MANUAL') {
-        setTelemetry((prev) => ({ ...prev, controlMode: 'MANUAL' }));
-      }
-
-      Alert.alert('Command Queued', `${desc} saved. The ESP32 picks it up within about 5 seconds if it is online.`);
-    } catch (err) {
-      Alert.alert('Command NOT Sent', err.message || 'Network error');
-    } finally {
-      setIsSendingCommand(false);
-    }
+  const confirmCommand = (type, title, effect) => {
+    const now = telemetry.hasRealData
+      ? `${isHardwareLive ? 'The' : 'OLD READING: the'} water level is ${telemetry.levelPct.toFixed(1)}% and the gate is ${telemetry.gatePercent}% open.`
+      : 'The dam has not sent a reading.';
+    const offline = isHardwareLive ? '' : '\n\nThe dam node is offline. It will run this command if it reconnects within 5 minutes.';
+    Alert.alert(`${title}?`, `${now} ${effect}${offline}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: title, onPress: () => send(type, type === 'OPEN_20' ? 20 : 0) }
+    ]);
   };
 
   const remainingM = Math.max(0, telemetry.totalHeightM - telemetry.depthM).toFixed(2);
 
-  const packetAgeMs = telemetry.updatedAt ? (Date.now() - new Date(telemetry.updatedAt).getTime()) : Infinity;
-  const isHardwareLive = telemetry.hasRealData && packetAgeMs <= 30000;
   const timeStr = telemetry.updatedAt
     ? new Date(telemetry.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : 'Waiting';
 
-  const isSensorFault = telemetry.alertState === 'SENSOR_FAULT' || telemetry.alertState === 'MAINTENANCE' || telemetry.sensorAgreed === false;
+  const isSensorFault = telemetry.hasRealData && (telemetry.alertState === 'SENSOR_FAULT' || telemetry.sensorAgreed === false);
+  const mode = MODE_LOOK[telemetry.controlMode];
 
   const getBadgeConfig = () => {
     if (!isHardwareLive) {
@@ -260,7 +166,6 @@ export default function DashboardScreen({ operatorUser }) {
       case 'DANGER':
         return { label: 'Danger', icon: '🚨', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.2)', border: '#EF4444' };
       case 'SENSOR_FAULT':
-      case 'MAINTENANCE':
         return { label: 'Sensor Fault', icon: '🔧', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.2)', border: '#3B82F6' };
       default:
         return { label: 'Normal', icon: '✓', color: '#10B981', bg: 'rgba(16, 185, 129, 0.15)', border: '#10B981' };
@@ -299,10 +204,12 @@ export default function DashboardScreen({ operatorUser }) {
           <Text style={styles.faultBannerIcon}>⚠️</Text>
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.faultBannerTitle}>
-              {telemetry.alertState === 'SENSOR_FAULT' ? 'CRITICAL SENSOR FAULT DETECTED' : 'SENSORS DISAGREE (DEGRADED MODE)'}
+              {telemetry.alertState === 'SENSOR_FAULT' ? 'Sensor fault' : 'The two sensors disagree'}
             </Text>
             <Text style={styles.faultBannerBody}>
-              Dual ultrasonic sensors out of agreement or echo lost. Operating in safety degraded mode. Inspect transducer cables & 5V power rails.
+              {telemetry.alertState === 'SENSOR_FAULT'
+                ? 'The node cannot measure the water level. Check the dam in person, then check the sensor cables and 5 V power.'
+                : 'The node uses the higher water level until they agree. Check the sensor cables.'}
             </Text>
           </View>
         </View>
@@ -398,19 +305,39 @@ export default function DashboardScreen({ operatorUser }) {
           <View
             style={[
               styles.statusCard,
-              { backgroundColor: telemetry.controlMode === 'AUTO' ? '#064E3B' : '#451A03', borderColor: telemetry.controlMode === 'AUTO' ? '#10B981' : '#F59E0B' }
+              { backgroundColor: mode.bg, borderColor: mode.color }
             ]}
           >
-            <View style={[styles.statusIconCircle, { backgroundColor: telemetry.controlMode === 'AUTO' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)' }]}>
-              <GearSettingsIcon size={22} color={telemetry.controlMode === 'AUTO' ? '#10B981' : '#F59E0B'} />
+            <View style={[styles.statusIconCircle, { backgroundColor: 'rgba(15, 23, 42, 0.5)' }]}>
+              <GearSettingsIcon size={22} color={mode.color} />
             </View>
             <View style={{ marginLeft: 10 }}>
               <Text style={styles.statusCardLabel}>System Mode</Text>
-              <Text style={[styles.statusCardValue, { color: telemetry.controlMode === 'AUTO' ? '#10B981' : '#F59E0B' }]}>
-                {telemetry.controlMode === 'AUTO' ? 'Automatic' : 'Manual'}
+              <Text style={[styles.statusCardValue, { color: mode.color }]}>
+                {mode.label}
               </Text>
             </View>
           </View>
+        </View>
+      </FadeInView>
+
+      <FadeInView delay={200}>
+        {/* The two ultrasonic sensors: distance from the sensor down to the water */}
+        <View style={styles.statusCardsRow}>
+          {[telemetry.distance1, telemetry.distance2].map((cm, i) => {
+            const ok = cm >= 2 && cm <= 55; // same valid range as ruleAdvisor.js
+            return (
+              <View key={i} style={[styles.statusCard, { backgroundColor: '#1E293B', borderColor: ok ? '#334155' : '#F87171' }]}>
+                <View style={[styles.statusIconCircle, { backgroundColor: 'rgba(15, 23, 42, 0.5)' }]}>
+                  <SensorIcon size={22} color={ok ? '#38BDF8' : '#F87171'} />
+                </View>
+                <View style={{ marginLeft: 10, flexShrink: 1 }}>
+                  <Text style={styles.statusCardLabel}>Sensor {i + 1}</Text>
+                  <Text style={[styles.statusCardValue, { color: ok ? '#E2E8F0' : '#F87171' }]}>{ok ? `${cm.toFixed(1)} cm` : 'No echo'}</Text>
+                </View>
+              </View>
+            );
+          })}
         </View>
       </FadeInView>
 
@@ -420,12 +347,12 @@ export default function DashboardScreen({ operatorUser }) {
           <View style={styles.dhtHeaderRow}>
             <View style={styles.dhtTitleGroup}>
               <ThermometerIcon size={20} color="#F59E0B" />
-              <Text style={styles.dhtCardTitle}>DHT22 Climate & Acoustic Compensation</Text>
+              <Text style={styles.dhtCardTitle}>Air at the dam</Text>
             </View>
             <View style={styles.dhtLiveBadge}>
               <View style={[styles.dhtLiveDot, telemetry.temperature === null && { backgroundColor: '#94A3B8' }]} />
               <Text style={[styles.dhtLiveText, telemetry.temperature === null && { color: '#94A3B8' }]}>
-                {telemetry.temperature !== null ? 'GPIO 4 LIVE' : 'NO SENSOR READING'}
+                {telemetry.temperature !== null ? (isHardwareLive ? 'Live' : 'Last known') : 'No reading'}
               </Text>
             </View>
           </View>
@@ -433,33 +360,33 @@ export default function DashboardScreen({ operatorUser }) {
           <View style={styles.dhtMetricsRow}>
             {/* Temperature */}
             <View style={styles.dhtMetricCol}>
-              <Text style={styles.dhtMetricLabel}>Ambient Temp</Text>
+              <Text style={styles.dhtMetricLabel}>Temperature</Text>
               <Text style={[styles.dhtMetricVal, { color: '#F59E0B' }]}>
                 {telemetry.temperature !== null ? `${telemetry.temperature.toFixed(1)}°C` : '--'}
               </Text>
-              <Text style={styles.dhtMetricSub}>Dam Site Sensor</Text>
+              <Text style={styles.dhtMetricSub}>Dam sensor</Text>
             </View>
 
             <View style={styles.dhtDivider} />
 
             {/* Humidity */}
             <View style={styles.dhtMetricCol}>
-              <Text style={styles.dhtMetricLabel}>Rel. Humidity</Text>
+              <Text style={styles.dhtMetricLabel}>Humidity</Text>
               <Text style={[styles.dhtMetricVal, { color: '#00F0FF' }]}>
                 {telemetry.humidity !== null ? `${telemetry.humidity.toFixed(1)}%` : '--'}
               </Text>
-              <Text style={styles.dhtMetricSub}>Moisture Index</Text>
+              <Text style={styles.dhtMetricSub}>Relative</Text>
             </View>
 
             <View style={styles.dhtDivider} />
 
             {/* Acoustic Speed of Sound */}
             <View style={styles.dhtMetricCol}>
-              <Text style={styles.dhtMetricLabel}>Sound Velocity</Text>
+              <Text style={styles.dhtMetricLabel}>Sound speed</Text>
               <Text style={[styles.dhtMetricVal, { color: '#10B981' }]}>
                 {telemetry.temperature !== null ? `${(331.4 + 0.606 * telemetry.temperature).toFixed(1)} m/s` : '--'}
               </Text>
-              <Text style={styles.dhtMetricSub}>Compensated</Text>
+              <Text style={styles.dhtMetricSub}>For the sensors</Text>
             </View>
           </View>
         </View>
@@ -468,7 +395,7 @@ export default function DashboardScreen({ operatorUser }) {
       <FadeInView delay={320}>
         {/* Rule-Based Advice Card (advisory only) */}
         <View style={styles.adviceCard}>
-          <Text style={styles.adviceTitle}>Rule-Based Advice</Text>
+          <Text style={styles.adviceTitle}>Advice</Text>
           <Text style={styles.adviceHint}>Advisory only · the ESP32 controls the gate</Text>
           {!ruleInfo || ruleInfo.empty ? (
             <Text style={styles.adviceSub}>No readings in the last 60 minutes.</Text>
@@ -505,22 +432,23 @@ export default function DashboardScreen({ operatorUser }) {
         {/* Quick Actions 2x2 Grid */}
         <View style={styles.quickActionsSection}>
           <Text style={styles.sectionHeader}>Quick Actions</Text>
+          <CommandStatus watch={watch} busy={busy} />
 
           <View style={styles.actionGrid}>
             {/* Row 1 */}
             <TouchableOpacity
               style={[styles.actionBtn, { backgroundColor: '#10B981' }]}
-              onPress={() => handleCommand('OPEN_20', 'Open Gate 20%')}
-              disabled={isSendingCommand}
+              onPress={() => confirmCommand('OPEN_20', 'Open gate to 20%', 'Water will rise downstream. This position holds for 10 minutes.')}
+              disabled={busy}
               activeOpacity={0.8}
             >
-              <Text style={styles.actionBtnText}>↑ Open Gate</Text>
+              <Text style={styles.actionBtnText}>↑ Open 20%</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.actionBtn, { backgroundColor: '#EF4444' }]}
-              onPress={() => handleCommand('CLOSE', 'Close Gate')}
-              disabled={isSendingCommand}
+              onPress={() => confirmCommand('CLOSE', 'Close gate', 'The gate will stop releasing water and stay closed for 10 minutes.')}
+              disabled={busy}
               activeOpacity={0.8}
             >
               <Text style={styles.actionBtnText}>↓ Close Gate</Text>
@@ -529,8 +457,8 @@ export default function DashboardScreen({ operatorUser }) {
             {/* Row 2 */}
             <TouchableOpacity
               style={[styles.actionBtn, { backgroundColor: '#F59E0B' }]}
-              onPress={() => handleCommand('MANUAL', 'Manual Mode Override')}
-              disabled={isSendingCommand}
+              onPress={() => confirmCommand('MANUAL', 'Manual mode', 'For 10 minutes the gate will NOT open by itself if the water rises.')}
+              disabled={busy}
               activeOpacity={0.8}
             >
               <Text style={styles.actionBtnText}>⚙ Manual Mode</Text>
@@ -538,8 +466,8 @@ export default function DashboardScreen({ operatorUser }) {
 
             <TouchableOpacity
               style={[styles.actionBtn, { backgroundColor: '#0284C7' }]}
-              onPress={() => handleCommand('AUTO', 'Auto Mode Resume')}
-              disabled={isSendingCommand}
+              onPress={() => confirmCommand('AUTO', 'Return to automatic', 'The node will move the gate by water level.')}
+              disabled={busy}
               activeOpacity={0.8}
             >
               <Text style={styles.actionBtnText}>✓ Auto Mode</Text>

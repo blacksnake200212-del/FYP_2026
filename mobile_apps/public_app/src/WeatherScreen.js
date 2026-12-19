@@ -1,193 +1,114 @@
 import React from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity
-} from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemed } from './theme';
 import {
   ArrowLeftIcon,
-  WindIcon,
-  DropletIcon,
   CloudRainIcon,
+  DropletIcon,
   SunriseIcon,
   SunsetIcon,
+  ThermometerIcon,
   WeatherCloudSunIcon,
-  ThermometerIcon
+  WindIcon
 } from './Icons';
 
-export default function WeatherScreen({ onBack, weatherData, dhtData }) {
-  const { styles, c: tc, dark } = useThemed(lightStyles);
-  const weather = weatherData || {
-    condition: 'Live Telemetry',
-    tempC: null,
-    feelsLikeC: null,
-    windSpeedKmh: null,
-    humidityPct: null,
-    rainChancePct: null,
-    sunrise: '--',
-    sunset: '--',
-    daily: []
-  };
-  const dht = dhtData || { temperature: weather.tempC, humidity: weather.humidityPct, speedOfSound: null };
+const show = (value, unit) => (value === null || value === undefined ? '--' : `${value}${unit}`);
+
+// weather: Open-Meteo forecast (null = not loaded or no internet); dam: live reading at the dam.
+export default function WeatherScreen({ t, weather, dam, onBack }) {
+  const { styles, c: tc } = useThemed(lightStyles);
+  const w = weather || { tempC: null, daily: [] };
+  const rows = [
+    [WindIcon, '#0284C7', '#E0F2FE', t.wind, show(w.windSpeedKmh, ' km/h')],
+    [DropletIcon, '#0284C7', '#E0F2FE', t.humidity, show(w.humidityPct, '%')],
+    [CloudRainIcon, '#0284C7', '#E0F2FE', t.rainChance, show(w.rainChancePct, '%')],
+    [CloudRainIcon, '#0284C7', '#E0F2FE', t.rain3h, show(w.rainNext3hMm, ' mm')],
+    [SunriseIcon, '#D97706', '#FEF3C7', t.sunrise, w.sunrise || '--'],
+    [SunsetIcon, '#EA580C', '#FFEDD5', t.sunset, w.sunset || '--']
+  ];
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* Top Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
           <ArrowLeftIcon size={22} color={tc('#0F172A')} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Weather</Text>
+        <Text style={styles.headerTitle}>{t.weather}</Text>
         <View style={{ width: 40 }} />
       </View>
 
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Large Hero Weather Display */}
         <View style={styles.heroCard}>
           <View style={styles.heroIconWrapper}>
             <WeatherCloudSunIcon size={84} color={tc('#F59E0B')} />
           </View>
-          <Text style={styles.heroCondition}>{weather.condition}</Text>
-          <Text style={styles.heroTemp}>{weather.tempC !== null && weather.tempC !== undefined ? `${weather.tempC}°C` : '--'}</Text>
-          <Text style={styles.heroFeelsLike}>
-            {weather.feelsLikeC !== null && weather.feelsLikeC !== undefined ? `Feels like ${weather.feelsLikeC}°C` : 'Awaiting live sensor'}
-          </Text>
+          <Text style={styles.heroCondition}>{t.condition[w.condition] || t.noWeather}</Text>
+          <Text style={styles.heroTemp}>{show(w.tempC, '°C')}</Text>
+          {w.feelsLikeC != null && <Text style={styles.heroFeelsLike}>{t.feelsLike(w.feelsLikeC)}</Text>}
         </View>
 
-        {/* On-Site DHT22 Microclimate Hardware Sensor */}
+        {/* Measured at the dam (DHT22) */}
         <View style={styles.dhtCard}>
           <View style={styles.dhtHeader}>
             <View style={styles.dhtTitleRow}>
               <ThermometerIcon size={20} color={tc('#D97706')} />
-              <Text style={styles.dhtTitle}>DHT22 On-Site Microclimate Telemetry</Text>
+              <Text style={styles.dhtTitle}>{t.damWeather}</Text>
             </View>
             <View style={styles.dhtLiveBadge}>
-              <View style={[styles.dhtDot, dht?.temperature === null && { backgroundColor: tc('#94A3B8', 'bg') }]} />
-              <Text style={[styles.dhtLiveText, dht?.temperature === null && { color: tc('#94A3B8') }]}>
-                {dht?.temperature !== null ? 'SENSOR LIVE' : 'NO SENSOR READING'}
+              <View style={[styles.dhtDot, dam.damTemp === null && { backgroundColor: tc('#94A3B8', 'bg') }]} />
+              <Text style={[styles.dhtLiveText, dam.damTemp === null && { color: tc('#64748B') }]}>
+                {dam.damTemp !== null ? t.sensorOk : t.sensorNone}
               </Text>
             </View>
           </View>
-
-          <Text style={styles.dhtDesc}>
-            Real-time thermal and humidity data captured directly at Tabbowa Dam (Puttalam). Powers dynamic speed-of-sound acoustic compensation for ultrasonic distance sensors.
-          </Text>
-
           <View style={styles.dhtGrid}>
             <View style={styles.dhtItem}>
-              <Text style={styles.dhtItemLabel}>Temperature</Text>
-              <Text style={[styles.dhtItemVal, { color: tc('#D97706') }]}>
-                {dht?.temperature !== undefined && dht.temperature !== null ? `${dht.temperature}°C` : '--'}
-              </Text>
-              <Text style={styles.dhtItemSub}>DHT22 Calibrated</Text>
+              <Text style={styles.dhtItemLabel}>{t.temperature}</Text>
+              <Text style={[styles.dhtItemVal, { color: tc('#D97706') }]}>{show(dam.damTemp, '°C')}</Text>
             </View>
             <View style={styles.dhtDivider} />
             <View style={styles.dhtItem}>
-              <Text style={styles.dhtItemLabel}>Relative Humidity</Text>
-              <Text style={[styles.dhtItemVal, { color: tc('#0284C7') }]}>
-                {dht?.humidity !== undefined && dht.humidity !== null ? `${dht.humidity}%` : '--'}
-              </Text>
-              <Text style={styles.dhtItemSub}>Ambient Moisture</Text>
-            </View>
-            <View style={styles.dhtDivider} />
-            <View style={styles.dhtItem}>
-              <Text style={styles.dhtItemLabel}>Sound Velocity</Text>
-              <Text style={[styles.dhtItemVal, { color: tc('#059669') }]}>
-                {dht?.speedOfSound !== undefined && dht.speedOfSound !== null ? `${dht.speedOfSound} m/s` : '--'}
-              </Text>
-              <Text style={styles.dhtItemSub}>v = 331.4 + 0.606·T</Text>
+              <Text style={styles.dhtItemLabel}>{t.humidity}</Text>
+              <Text style={[styles.dhtItemVal, { color: tc('#0284C7') }]}>{show(dam.damHumidity, '%')}</Text>
             </View>
           </View>
         </View>
 
-        {/* Detailed Weather Metrics Card */}
         <View style={styles.detailsCard}>
-          {/* 1. Wind Speed */}
-          <View style={styles.metricRow}>
-            <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
-                <WindIcon size={20} color={tc('#0284C7')} />
+          {rows.map(([Icon, color, bg, label, value], i) => (
+            <React.Fragment key={label}>
+              {i > 0 && <View style={styles.divider} />}
+              <View style={styles.metricRow}>
+                <View style={[styles.metricLeft, { flex: 1 }]}>
+                  <View style={[styles.iconCircle, { backgroundColor: tc(bg, 'bg') }]}>
+                    <Icon size={20} color={tc(color)} />
+                  </View>
+                  <Text style={[styles.metricLabel, { flexShrink: 1 }]}>{label}</Text>
+                </View>
+                <Text style={styles.metricValue}>{value}</Text>
               </View>
-              <Text style={styles.metricLabel}>Wind Speed</Text>
-            </View>
-            <Text style={styles.metricValue}>{weather.windSpeedKmh !== null && weather.windSpeedKmh !== undefined ? `${weather.windSpeedKmh} km/h` : '--'}</Text>
-          </View>
-          <View style={styles.divider} />
-
-          {/* 2. Humidity */}
-          <View style={styles.metricRow}>
-            <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
-                <DropletIcon size={20} color={tc('#0284C7')} />
-              </View>
-              <Text style={styles.metricLabel}>Humidity</Text>
-            </View>
-            <Text style={styles.metricValue}>{weather.humidityPct !== null && weather.humidityPct !== undefined ? `${weather.humidityPct}%` : '--'}</Text>
-          </View>
-          <View style={styles.divider} />
-
-          {/* 3. Rain Chance */}
-          <View style={styles.metricRow}>
-            <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
-                <CloudRainIcon size={20} color={tc('#0284C7')} />
-              </View>
-              <Text style={styles.metricLabel}>Rain Chance</Text>
-            </View>
-            <Text style={styles.metricValue}>{weather.rainChancePct !== null && weather.rainChancePct !== undefined ? `${weather.rainChancePct}%` : '--'}</Text>
-          </View>
-          <View style={styles.divider} />
-
-          {/* 4. Sunrise */}
-          <View style={styles.metricRow}>
-            <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: tc('#FEF3C7', 'bg') }]}>
-                <SunriseIcon size={20} color={tc('#D97706')} />
-              </View>
-              <Text style={styles.metricLabel}>Sunrise</Text>
-            </View>
-            <Text style={styles.metricValue}>{weather.sunrise}</Text>
-          </View>
-          <View style={styles.divider} />
-
-          {/* 5. Sunset */}
-          <View style={styles.metricRow}>
-            <View style={styles.metricLeft}>
-              <View style={[styles.iconCircle, { backgroundColor: tc('#FFEDD5', 'bg') }]}>
-                <SunsetIcon size={20} color={tc('#EA580C')} />
-              </View>
-              <Text style={styles.metricLabel}>Sunset</Text>
-            </View>
-            <Text style={styles.metricValue}>{weather.sunset}</Text>
-          </View>
+            </React.Fragment>
+          ))}
         </View>
 
-        {/* 5-day outlook (Open-Meteo) + data source. FIX: the old card claimed a
-            "Kantalai Hydro-Meteorological Station" with Doppler radar feeds, which does not exist. */}
         <View style={styles.stationCard}>
-          <Text style={styles.stationTitle}>5-Day Outlook · Puttalam</Text>
-          {weather.daily && weather.daily.length > 0 ? (
+          <Text style={styles.stationTitle}>{t.outlook}</Text>
+          {w.daily && w.daily.length > 0 ? (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
-              {weather.daily.map((d, k) => (
+              {w.daily.map((d, k) => (
                 <View key={k} style={{ alignItems: 'center', flex: 1 }}>
-                  <Text style={styles.stationDesc}>{d.day}</Text>
+                  <Text style={styles.stationDesc}>{t.days[d.day]}</Text>
                   <Text style={{ fontSize: 20, marginVertical: 4 }}>{d.icon}</Text>
                   <Text style={[styles.stationDesc, { fontWeight: '700' }]}>{d.tMax !== null ? `${Math.round(d.tMax)}°` : '--'}</Text>
-                  <Text style={styles.stationDesc}>{d.rainMm !== null ? `${d.rainMm} mm` : '--'}</Text>
+                  <Text style={styles.stationDesc}>{show(d.rainMm, ' mm')}</Text>
                 </View>
               ))}
             </View>
           ) : (
-            <Text style={styles.stationDesc}>Forecast unavailable (no internet).</Text>
+            <Text style={styles.stationDesc}>{t.noForecast}</Text>
           )}
-          <Text style={[styles.stationDesc, { marginTop: 10 }]}>
-            Dam-site temperature and humidity: DHT22 sensor on the SDAS node. Forecast, wind, rain chance, sunrise and sunset: Open-Meteo.
-            {weather.rainNext3hMm !== null && weather.rainNext3hMm !== undefined ? ` Rain expected in the next 3 h: ${weather.rainNext3hMm} mm.` : ''}
-          </Text>
+          <Text style={[styles.stationDesc, { marginTop: 10 }]}>{t.weatherSource}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

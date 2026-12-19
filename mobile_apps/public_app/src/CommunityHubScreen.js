@@ -34,7 +34,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
         ) : (
           <View style={{ width: 40 }} />
         )}
-        <Text style={styles.headerTitle}>Community Flood Hub</Text>
+        <Text style={styles.headerTitle}>{t.hubTitle}</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -47,7 +47,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
         >
           <ClipboardReportIcon size={16} color={subTab === 'UPDATES' ? tc('#FFFFFF') : tc('#64748B')} />
           <Text style={[styles.pillText, subTab === 'UPDATES' && styles.pillTextActive]}>
-            Verified Alerts
+            {t.tabReports}
           </Text>
         </TouchableOpacity>
 
@@ -58,7 +58,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
         >
           <ChatBubbleIcon size={16} color={subTab === 'CHAT' ? tc('#FFFFFF') : tc('#64748B')} />
           <Text style={[styles.pillText, subTab === 'CHAT' && styles.pillTextActive]}>
-            Discussions
+            {t.tabChat}
           </Text>
         </TouchableOpacity>
 
@@ -69,7 +69,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
         >
           <ReportFloodIcon size={16} color={subTab === 'REPORT' ? tc('#FFFFFF') : tc('#EF4444')} />
           <Text style={[styles.pillText, subTab === 'REPORT' && styles.pillTextActive]}>
-            Report Flood
+            {t.tabReport}
           </Text>
         </TouchableOpacity>
       </View>
@@ -88,7 +88,7 @@ export default function CommunityHubScreen({ t, onBack, initialSubTab = 'UPDATES
         {subTab === 'REPORT' && (
           <ReportFloodScreen
             t={t}
-            onSuccess={() => setSubTab('UPDATES')}
+            onReportSubmitted={() => setSubTab('UPDATES')}
           />
         )}
       </View>

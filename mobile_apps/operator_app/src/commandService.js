@@ -1,157 +1,154 @@
-// Shared gate-command sender & status watcher for the Operator Console.
-// Inserts commands into Supabase and watches the command row for hardware execution (EXECUTED / REJECTED)
-// or flags node offline if no response within 30 seconds.
-
+// Sends commands to the dam node and follows them until the node answers.
+//
+// A command is a row in public.commands. The ESP32 reads the table every ~5 s and sets the status to
+// EXECUTED or REJECTED. It skips a command once expires_at has passed.
 import { supabase } from './supabaseClient';
 import { COMMAND_SCHEMA_VERSION } from './updateService';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The ESP32 polls Supabase every ~5 s. 5 minutes matches the web dashboard and leaves room for
-// phone/ESP32 clock differences.
+// 5 minutes matches the web dashboard and leaves room for phone/ESP32 clock differences.
 const COMMAND_TTL_MS = 5 * 60 * 1000;
+const POLL_MS = 2500;
+
+export const COMMAND_NAMES = {
+  AUTO: 'Return to automatic',
+  MANUAL: 'Manual mode',
+  OPEN_20: 'Open gate to 20%',
+  OPEN_50: 'Open gate to 50%',
+  CLOSE: 'Close gate',
+  ESTOP: 'Emergency stop',
+  PREWARN_SMS: 'Send SMS',
+  SENSOR_2: 'Turn on both sensors',
+  RGB: 'Invert warning light'
+};
 
 /**
- * Inserts a command into public.commands table.
- * Returns { ok: boolean, id: string | null, status: string | null, message: string | null }
+ * Inserts a command into public.commands.
+ * Returns { ok, id, status, expiresAt, message }
  */
 export async function sendGateCommand(type, operatorUser, targetPercent = 0, extraParams = {}) {
   const pct = Math.min(Math.max(Number(targetPercent) || 0, 0), 50); // 50% safety hard limit
   const userId = operatorUser?.id;
-
-  const payload = {
-    schema_version: COMMAND_SCHEMA_VERSION,
-    type,
-    params: {
-      target_percent: pct,
-      operator: operatorUser?.email || null,
-      issued_via: 'SDAS Operator App',
-      timestamp: new Date().toISOString(),
-      ...extraParams
-    },
-    // issued_by must be a real auth.users id (foreign key), otherwise the insert fails
-    issued_by: userId && UUID_RE.test(userId) ? userId : null,
-    status: 'PENDING',
-    expires_at: new Date(Date.now() + COMMAND_TTL_MS).toISOString()
-  };
+  const expiresAt = new Date(Date.now() + COMMAND_TTL_MS).toISOString();
 
   const { data, error } = await supabase
     .from('commands')
-    .insert([payload])
+    .insert([
+      {
+        schema_version: COMMAND_SCHEMA_VERSION,
+        type,
+        params: {
+          target_percent: pct,
+          operator: operatorUser?.email || null,
+          issued_via: 'SDAS Operator App',
+          timestamp: new Date().toISOString(),
+          ...extraParams
+        },
+        // issued_by must be a real auth.users id (foreign key), otherwise the insert fails
+        issued_by: userId && UUID_RE.test(userId) ? userId : null,
+        status: 'PENDING',
+        expires_at: expiresAt
+      }
+    ])
     .select('id, status');
 
-  if (error) {
-    console.warn('[Command insert error]:', error.message);
-    return { ok: false, id: null, status: null, message: error.message };
-  }
-
-  const inserted = data && data.length > 0 ? data[0] : null;
-  return {
-    ok: true,
-    id: inserted?.id || null,
-    status: inserted?.status || 'PENDING',
-    message: null
-  };
+  if (error) return { ok: false, id: null, status: null, expiresAt: null, message: error.message };
+  const row = data && data[0];
+  return { ok: true, id: row?.id || null, status: row?.status || 'PENDING', expiresAt, message: null };
 }
 
+// The status to show. A PENDING row past its expiry is never run by the node.
+export function commandState(row, now = Date.now()) {
+  if (row.status === 'PENDING' && row.expires_at && new Date(row.expires_at).getTime() < now) return 'EXPIRED';
+  return row.status;
+}
+
+const DONE_MESSAGES = {
+  EXECUTED: 'The dam node confirmed this command.',
+  REJECTED: 'The dam node rejected this command. Nothing was changed.',
+  EXPIRED: 'Expired before the node received it. It will not run.'
+};
+
 /**
- * Watches a command row in real-time until it transitions to EXECUTED / REJECTED,
- * or times out after timeoutMs (default 30 seconds -> 'Node offline').
+ * Follows one command until it is EXECUTED, REJECTED or EXPIRED, or until `timeoutMs` passes.
+ * TIMEOUT does not cancel it: the node still runs the command if it reconnects before expiry, and
+ * the message says so.
  *
- * Calls onStatusChange({ status: 'PENDING' | 'EXECUTED' | 'REJECTED' | 'TIMEOUT', message: string, done: boolean })
- * Returns an unsubscribe/cancel function.
+ * Calls onStatusChange({ status, message, done }). Returns a function that stops watching.
  */
-export function watchCommandStatus(commandId, onStatusChange, timeoutMs = 30000) {
+export function watchCommandStatus(commandId, onStatusChange, { timeoutMs = 30000, expiresAt = null } = {}) {
   if (!commandId) {
-    onStatusChange({ status: 'TIMEOUT', message: 'No command ID to watch', done: true });
+    onStatusChange({ status: 'TIMEOUT', message: 'The command was saved, but its result cannot be followed.', done: true });
     return () => {};
   }
 
-  let isDone = false;
-  let timer = null;
-  let pollInterval = null;
+  let stopped = false;
+  let acknowledged = false;
   let channel = null;
 
-  const finish = (status, message) => {
-    if (isDone) return;
-    isDone = true;
-    if (timer) clearTimeout(timer);
-    if (pollInterval) clearInterval(pollInterval);
-    if (channel) {
-      try {
-        supabase.removeChannel(channel);
-      } catch (e) {
-        // ignore
-      }
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    clearInterval(poll);
+    if (channel) supabase.removeChannel(channel);
+  };
+  const handle = (status) => {
+    if (stopped) return;
+    if (DONE_MESSAGES[status]) {
+      stop();
+      onStatusChange({ status, message: DONE_MESSAGES[status], done: true });
+    } else if (status === 'ACKNOWLEDGED' && !acknowledged) {
+      acknowledged = true;
+      onStatusChange({ status, message: 'The dam node received it and is working on it.', done: false });
     }
-    onStatusChange({ status, message, done: true });
   };
 
-  // Immediate pending status notification
-  onStatusChange({
-    status: 'PENDING',
-    message: 'Command queued. Awaiting ESP32 hardware pickup (~5s)...',
-    done: false
-  });
+  const timer = setTimeout(() => {
+    stop();
+    const until = expiresAt
+      ? ` before ${new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : ' in the next few minutes';
+    onStatusChange({
+      status: 'TIMEOUT',
+      message: `Not confirmed yet. The node may be offline. The command will still run if the node reconnects${until}.`,
+      done: true
+    });
+  }, timeoutMs);
 
-  // 1. Supabase Realtime Subscription for this specific command id
+  // Polling covers the case where the realtime connection is down.
+  const poll = setInterval(async () => {
+    try {
+      const { data, error } = await supabase.from('commands').select('status, expires_at').eq('id', commandId).limit(1);
+      if (!error && data && data.length > 0) handle(commandState(data[0]));
+    } catch (e) {
+      // network hiccup: the next poll tries again
+    }
+  }, POLL_MS);
+
+  onStatusChange({ status: 'PENDING', message: 'Sent. Waiting for the dam node (about 5 seconds).', done: false });
+
   channel = supabase
-    .channel(`cmd-watch-${commandId}`)
+    .channel(`cmd-watch-${commandId}-${Date.now()}`)
     .on(
       'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'commands',
-        filter: `id=eq.${commandId}`
-      },
-      (payload) => {
-        const nextStatus = payload?.new?.status;
-        if (nextStatus === 'EXECUTED') {
-          finish('EXECUTED', 'Command successfully executed by ESP32 node.');
-        } else if (nextStatus === 'REJECTED') {
-          finish('REJECTED', 'Command rejected by ESP32 node.');
-        }
-      }
+      { event: 'UPDATE', schema: 'public', table: 'commands', filter: `id=eq.${commandId}` },
+      (payload) => handle(payload?.new?.status)
     )
     .subscribe();
 
-  // 2. Fallback Active Polling every 2.5 seconds (in case realtime websocket is delayed)
-  pollInterval = setInterval(async () => {
-    if (isDone) return;
-    try {
-      const { data, error } = await supabase
-        .from('commands')
-        .select('status')
-        .eq('id', commandId)
-        .limit(1);
+  return stop;
+}
 
-      if (!error && data && data.length > 0) {
-        const s = data[0].status;
-        if (s === 'EXECUTED') {
-          finish('EXECUTED', 'Command successfully executed by ESP32 node.');
-        } else if (s === 'REJECTED') {
-          finish('REJECTED', 'Command rejected by ESP32 node.');
-        }
-      }
-    } catch (e) {
-      // network hiccup, retry next interval
-    }
-  }, 2500);
-
-  // 3. 30-Second Timeout: Flag Node Offline
-  timer = setTimeout(() => {
-    finish('TIMEOUT', 'Node offline - no response from ESP32 after 30 seconds.');
-  }, timeoutMs);
-
-  return () => {
-    isDone = true;
-    if (timer) clearTimeout(timer);
-    if (pollInterval) clearInterval(pollInterval);
-    if (channel) {
-      try {
-        supabase.removeChannel(channel);
-      } catch (e) {}
-    }
-  };
+/** Records an operator action. Returns an error message, or null when saved. */
+export async function logAudit(action, operatorUser, payload = {}) {
+  try {
+    const { error } = await supabase.from('audit_log').insert([
+      { action, payload: { ...payload, operator: operatorUser?.email || null, via: 'operator app' } }
+    ]);
+    return error ? error.message : null;
+  } catch (e) {
+    return e.message;
+  }
 }

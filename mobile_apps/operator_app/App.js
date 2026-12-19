@@ -30,6 +30,7 @@ import WeatherForecastScreen from './src/components/WeatherForecastScreen';
 import ContactsScreen from './src/components/ContactsScreen';
 import SettingsScreen from './src/components/SettingsScreen';
 import AlertsSMSScreen from './src/components/AlertsSMSScreen';
+import ActivityScreen from './src/components/ActivityScreen';
 
 export default function OperatorApp() {
   return (
@@ -88,6 +89,13 @@ function OperatorAppMain() {
     };
 
     initializeAuthAndVersion();
+
+    // The session can also end by itself (expired, or signed out on the web): lock the console then,
+    // instead of leaving controls on screen that the server will refuse.
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') handleLogout();
+    });
+    return () => data?.subscription?.unsubscribe();
   }, []);
 
   const handleLoginSuccess = (userData) => {
@@ -180,6 +188,9 @@ function OperatorAppMain() {
             onBack={() => setActiveTab('SETTINGS')}
           />
         )}
+        {activeTab === 'ACTIVITY' && (
+          <ActivityScreen operatorUser={currentUser} onBack={() => setActiveTab('SETTINGS')} />
+        )}
         {activeTab === 'SETTINGS' && (
           <SettingsScreen
             operatorUser={currentUser}
@@ -189,6 +200,7 @@ function OperatorAppMain() {
             onNavigateToWeather={() => setActiveTab('WEATHER')}
             onNavigateToContacts={() => setActiveTab('CONTACTS')}
             onNavigateToAlertsSms={() => setActiveTab('ALERTS_SMS')}
+            onNavigateToActivity={() => setActiveTab('ACTIVITY')}
           />
         )}
       </FadeInView>

@@ -8,16 +8,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemed } from './theme';
 import { ArrowLeftIcon } from './Icons';
+import { LANGUAGES } from './i18n';
 
-export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, onBack }) {
+export default function LanguageScreen({ t, currentLang = 'en', onSelectLanguage, onBack }) {
   const { styles, c: tc, dark } = useThemed(lightStyles);
   const [selected, setSelected] = useState(currentLang);
-
-  const languages = [
-    { code: 'en', label: 'English', flag: '🇬🇧' },
-    { code: 'si', label: 'සිංහල', flag: '🇱🇰' },
-    { code: 'ta', label: 'தமிழ்', flag: '🇱🇰' }
-  ];
 
   const handleSave = () => {
     if (onSelectLanguage) {
@@ -35,15 +30,15 @@ export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, o
         <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
           <ArrowLeftIcon size={22} color={tc('#0F172A')} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Language</Text>
+        <Text style={styles.headerTitle}>{t.language}</Text>
         <View style={{ width: 40 }} />
       </View>
 
       <View style={styles.container}>
-        <Text style={styles.subtitle}>Select Your Language</Text>
+        <Text style={styles.subtitle}>{t.chooseLanguage}</Text>
 
         <View style={styles.optionsCard}>
-          {languages.map((item, index) => {
+          {LANGUAGES.map((item, index) => {
             const isSelected = selected === item.code;
             return (
               <React.Fragment key={item.code}>
@@ -53,7 +48,6 @@ export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, o
                   activeOpacity={0.7}
                 >
                   <View style={styles.langLeft}>
-                    <Text style={styles.flagText}>{item.flag}</Text>
                     <Text style={[styles.langLabel, isSelected && styles.langLabelActive]}>
                       {item.label}
                     </Text>
@@ -64,7 +58,7 @@ export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, o
                   </View>
                 </TouchableOpacity>
 
-                {index < languages.length - 1 && <View style={styles.divider} />}
+                {index < LANGUAGES.length - 1 && <View style={styles.divider} />}
               </React.Fragment>
             );
           })}
@@ -72,7 +66,7 @@ export default function LanguageScreen({ currentLang = 'en', onSelectLanguage, o
 
         <View style={styles.buttonWrapper}>
           <TouchableOpacity style={styles.saveButton} onPress={handleSave} activeOpacity={0.85}>
-            <Text style={styles.saveButtonText}>Save</Text>
+            <Text style={styles.saveButtonText}>{t.save}</Text>
           </TouchableOpacity>
         </View>
       </View>

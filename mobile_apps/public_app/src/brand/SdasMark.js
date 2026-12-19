@@ -9,6 +9,8 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 export const SDAS_THEMES = {
   public: { water: '#7DD3FC', cut: '#0369A1', body: '#FFFFFF', ripple: '#BAE6FD' },
+  // on white or light backgrounds, where a white dam wall would disappear
+  publicLight: { water: '#38BDF8', cut: '#FFFFFF', body: '#0C4A6E', ripple: '#BAE6FD' },
   operator: { water: '#2DD4BF', cut: '#0B1220', body: '#FFFFFF', ripple: '#5EEAD4' }
 };
 

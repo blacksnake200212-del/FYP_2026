@@ -10,21 +10,20 @@ const URL =
   '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,sunrise,sunset' +
   '&timezone=Asia%2FColombo&forecast_days=5';
 
-// WMO weather codes -> short text + emoji
+// WMO weather codes -> key of `condition` in i18n.js + emoji
 export function describeWeatherCode(code) {
-  if (code === 0) return { text: 'Clear', icon: '☀️' };
-  if (code <= 2) return { text: 'Partly cloudy', icon: '⛅' };
-  if (code === 3) return { text: 'Overcast', icon: '☁️' };
-  if (code === 45 || code === 48) return { text: 'Fog', icon: '🌫️' };
-  if (code >= 51 && code <= 57) return { text: 'Drizzle', icon: '🌦️' };
-  if (code >= 61 && code <= 67) return { text: 'Rain', icon: '🌧️' };
-  if (code >= 80 && code <= 82) return { text: 'Rain showers', icon: '🌧️' };
-  if (code >= 95) return { text: 'Thunderstorm', icon: '⛈️' };
-  return { text: 'Cloudy', icon: '☁️' };
+  if (code === 0) return { key: 'clear', icon: '☀️' };
+  if (code <= 2) return { key: 'partly', icon: '⛅' };
+  if (code === 3) return { key: 'overcast', icon: '☁️' };
+  if (code === 45 || code === 48) return { key: 'fog', icon: '🌫️' };
+  if (code >= 51 && code <= 57) return { key: 'drizzle', icon: '🌦️' };
+  if (code >= 61 && code <= 67) return { key: 'rain', icon: '🌧️' };
+  if (code >= 80 && code <= 82) return { key: 'showers', icon: '🌧️' };
+  if (code >= 95) return { key: 'storm', icon: '⛈️' };
+  return { key: 'cloudy', icon: '☁️' };
 }
 
 const hhmm = (iso) => (iso ? iso.slice(11, 16) : null);   // "2026-11-24T06:01" -> "06:01"
-const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // Returns null when offline or the service fails (screens then show "--").
 export async function fetchPuttalamWeather() {
@@ -49,7 +48,7 @@ export async function fetchPuttalamWeather() {
 
     return {
       source: 'Open-Meteo',
-      condition: describeWeatherCode(c.weather_code).text,
+      condition: c.weather_code == null ? null : describeWeatherCode(c.weather_code).key,
       tempC: c.temperature_2m ?? null,
       feelsLikeC: c.apparent_temperature ?? null,
       humidityPct: c.relative_humidity_2m ?? null,
@@ -60,7 +59,7 @@ export async function fetchPuttalamWeather() {
       sunrise: hhmm((d.sunrise || [])[0]),
       sunset: hhmm((d.sunset || [])[0]),
       daily: (d.time || []).map((t, k) => ({
-        day: DAY[new Date(`${t}T12:00:00`).getDay()],
+        day: new Date(`${t}T12:00:00`).getDay(), // 0 = Sunday
         icon: describeWeatherCode((d.weather_code || [])[k]).icon,
         tMax: (d.temperature_2m_max || [])[k] ?? null,
         rainMm: (d.precipitation_sum || [])[k] ?? null

@@ -8,6 +8,7 @@ import {
   Alert
 } from 'react-native';
 import { supabase } from '../supabaseClient';
+import useLiveReading from '../useLiveReading';
 import { checkAppVersion, APP_VERSION } from '../updateService';
 
 export default function SettingsScreen({
@@ -17,9 +18,11 @@ export default function SettingsScreen({
   onNavigateToHistory,
   onNavigateToWeather,
   onNavigateToContacts,
-  onNavigateToAlertsSms
+  onNavigateToAlertsSms,
+  onNavigateToActivity
 }) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const { row, isLive } = useLiveReading('settings-node-status');
 
   const handleManualCheckUpdate = async () => {
     setCheckingUpdate(true);
@@ -81,14 +84,14 @@ export default function SettingsScreen({
 
       {/* Operator Profile Card */}
       <View style={styles.card}>
-        <Text style={styles.cardHeader}>ACTIVE OPERATOR CREDENTIALS</Text>
+        <Text style={styles.cardHeader}>SIGNED IN AS</Text>
         <View style={styles.profileRow}>
           <View style={styles.avatarCircle}>
             <Text style={{ fontSize: 24 }}>👷</Text>
           </View>
           <View style={styles.profileDetails}>
             <Text style={styles.profileName}>
-              {operatorUser?.fullName || 'Chief Disaster Officer'}
+              {operatorUser?.fullName || 'Operator'}
             </Text>
             <Text style={styles.profileEmail}>
               {operatorUser?.email || '--'}
@@ -104,7 +107,7 @@ export default function SettingsScreen({
 
       {/* Quick Navigation to Dedicated Screens */}
       <View style={styles.card}>
-        <Text style={styles.cardHeader}>MONITORING & TELEMETRY SCREENS</Text>
+        <Text style={styles.cardHeader}>TOOLS</Text>
 
         <TouchableOpacity
           style={styles.navRow}
@@ -115,7 +118,7 @@ export default function SettingsScreen({
             <Text style={styles.navRowIcon}>📈</Text>
             <View style={styles.navRowTexts}>
               <Text style={styles.navRowTitle}>Water Level History</Text>
-              <Text style={styles.navRowSub}>Time-series hydrograph & reservoir trends</Text>
+              <Text style={styles.navRowSub}>24 hours, 7 days or 30 days, highest and lowest</Text>
             </View>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -131,8 +134,8 @@ export default function SettingsScreen({
           <View style={styles.navRowLeft}>
             <Text style={styles.navRowIcon}>🌧️</Text>
             <View style={styles.navRowTexts}>
-              <Text style={styles.navRowTitle}>Weather & Forecast Outlook</Text>
-              <Text style={styles.navRowSub}>Doppler radar, 5-day catchment predictions</Text>
+              <Text style={styles.navRowTitle}>Weather forecast</Text>
+              <Text style={styles.navRowSub}>Rain and 5-day forecast at the dam</Text>
             </View>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -148,8 +151,8 @@ export default function SettingsScreen({
           <View style={styles.navRowLeft}>
             <Text style={styles.navRowIcon}>📞</Text>
             <View style={styles.navRowTexts}>
-              <Text style={styles.navRowTitle}>Contacts & Messaging</Text>
-              <Text style={styles.navRowSub}>Emergency phone directory & broadcast SMS</Text>
+              <Text style={styles.navRowTitle}>Contacts</Text>
+              <Text style={styles.navRowSub}>Emergency numbers, calls and SMS</Text>
             </View>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -163,8 +166,21 @@ export default function SettingsScreen({
           <View style={styles.navRowLeft}>
             <Text style={styles.navRowIcon}>📡</Text>
             <View style={styles.navRowTexts}>
-              <Text style={styles.navRowTitle}>Alerts & SMS</Text>
-              <Text style={styles.navRowSub}>Send a stage alert, ask the node to text contacts, see recent requests</Text>
+              <Text style={styles.navRowTitle}>Send an alert</Text>
+              <Text style={styles.navRowSub}>Warn residents in the public app</Text>
+            </View>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </TouchableOpacity>
+
+        <View style={styles.divider} />
+
+        <TouchableOpacity style={styles.navRow} onPress={onNavigateToActivity} activeOpacity={0.7}>
+          <View style={styles.navRowLeft}>
+            <Text style={styles.navRowIcon}>🗒️</Text>
+            <View style={styles.navRowTexts}>
+              <Text style={styles.navRowTitle}>Messages & activity</Text>
+              <Text style={styles.navRowSub}>Community messages, alert history{operatorUser?.role === 'ADMIN' ? ' and audit log' : ''}</Text>
             </View>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -173,14 +189,16 @@ export default function SettingsScreen({
 
       {/* App Version & OTA Update Check */}
       <View style={styles.card}>
-        <Text style={styles.cardHeader}>FIRMWARE & APPLICATION VERSION</Text>
+        <Text style={styles.cardHeader}>SYSTEM</Text>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>App Version:</Text>
           <Text style={styles.infoValue}>v{APP_VERSION}</Text>
         </View>
         <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>ESP32 Node:</Text>
-          <Text style={styles.infoValue}>SDAS-NODE-01 (Online)</Text>
+          <Text style={styles.infoLabel}>Dam node:</Text>
+          <Text style={[styles.infoValue, { color: isLive ? '#34D399' : '#F87171', flexShrink: 1, textAlign: 'right' }]}>
+            {isLive ? 'Online' : row ? `Offline since ${new Date(row.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No readings'}
+          </Text>
         </View>
 
         <TouchableOpacity

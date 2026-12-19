@@ -1,173 +1,102 @@
-import React, { useState, useEffect } from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  RefreshControl
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemed } from './theme';
 import { supabase } from './supabaseClient';
-import {
-  ArrowLeftIcon,
-  AlertTriangleIcon,
-  InfoCircleIcon,
-  CheckIcon,
-  CloudRainIcon
-} from './Icons';
+import { alertText } from './notificationService';
+import { AlertTriangleIcon, ArrowLeftIcon, CheckIcon, InfoCircleIcon } from './Icons';
 
-export default function NotificationsScreen({ onBack }) {
-  const { styles, c: tc, dark } = useThemed(lightStyles);
-  const [notifications, setNotifications] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+const LOOK = {
+  NORMAL: { Icon: CheckIcon, color: '#15803D', bg: '#DCFCE7' },
+  PRE_WARNING: { Icon: InfoCircleIcon, color: '#B45309', bg: '#FEF3C7' },
+  CLEAR_AREA: { Icon: AlertTriangleIcon, color: '#C2410C', bg: '#FFEDD5' },
+  DANGER: { Icon: AlertTriangleIcon, color: '#DC2626', bg: '#FEE2E2' },
+  SENSOR_FAULT: { Icon: InfoCircleIcon, color: '#1D4ED8', bg: '#EFF6FF' },
+  FLOOD: { Icon: AlertTriangleIcon, color: '#DC2626', bg: '#FEE2E2' }
+};
 
-  const fetchRealNotifications = async () => {
+// "Today 14:05" needs no translation when written as a date and a time.
+export const shortTime = (iso) => {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+};
+
+export default function NotificationsScreen({ t, onBack }) {
+  const { styles, c: tc } = useThemed(lightStyles);
+  const [alerts, setAlerts] = useState([]);
+  const [floods, setFloods] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  const load = async () => {
     setIsLoading(true);
-    const list = [];
     try {
-      // 1. Fetch alerts from public.alerts
-      const { data: alerts } = await supabase
-        .from('alerts')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(10);
-
-      if (alerts && alerts.length > 0) {
-        alerts.forEach((a) => {
-          const isDanger = a.stage === 'DANGER' || a.stage === 'CLEAR_AREA';
-          list.push({
-            id: 'alert-' + a.id,
-            type: isDanger ? 'ALERT' : 'INFO',
-            title: isDanger ? 'Alert' : 'Information',
-            time: new Date(a.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            body: a.message
-          });
-        });
-      }
-
-      // 2. Fetch verified flood notices from public.flood_reports
-      const { data: verifiedFloods } = await supabase
-        .from('flood_reports')
-        .select('*')
-        .eq('status', 'VERIFIED')
-        .order('created_at', { ascending: false })
-        .limit(5);
-
-      if (verifiedFloods && verifiedFloods.length > 0) {
-        verifiedFloods.forEach((f) => {
-          list.push({
-            id: 'flood-' + f.id,
-            type: 'ALERT',
-            title: 'Flood Alert - ' + f.location_name,
-            time: new Date(f.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            body: f.description
-          });
-        });
-      }
-
-      // If no critical alerts in DB, show real-time live system status
-      if (list.length === 0) {
-        list.push({
-          id: 'sys-active',
-          type: 'SYSTEM',
-          title: 'Live Hardware Monitoring Active',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          body: 'SDAS dual ultrasonic water telemetry and DHT22 microclimate monitoring nominal. All sensors online.'
-        });
-      }
-
-      setNotifications(list);
+      const [a, f] = await Promise.all([
+        supabase.from('alerts').select('*').order('created_at', { ascending: false }).limit(20),
+        supabase.from('flood_reports').select('*').eq('status', 'VERIFIED').order('created_at', { ascending: false }).limit(10)
+      ]);
+      if (a.error) throw a.error;
+      if (f.error) throw f.error;
+      setAlerts(a.data || []);
+      setFloods(f.data || []);
+      setFailed(false);
     } catch (err) {
-      console.warn('Notifications fetch error:', err.message);
+      console.warn('Notifications:', err.message);
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchRealNotifications();
+    load();
+    const channel = supabase
+      .channel('public-notifications-list')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'alerts' }, load)
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
   }, []);
 
-  const renderIcon = (type) => {
-    switch (type) {
-      case 'ALERT':
-        return (
-          <View style={[styles.iconCircle, { backgroundColor: tc('#FEE2E2', 'bg') }]}>
-            <AlertTriangleIcon size={18} color={tc('#EF4444')} />
-          </View>
-        );
-      case 'INFO':
-        return (
-          <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
-            <InfoCircleIcon size={18} color={tc('#0284C7')} />
-          </View>
-        );
-      case 'SYSTEM':
-        return (
-          <View style={[styles.iconCircle, { backgroundColor: tc('#DCFCE7', 'bg') }]}>
-            <CheckIcon size={18} color={tc('#15803D')} />
-          </View>
-        );
-      case 'WEATHER':
-        return (
-          <View style={[styles.iconCircle, { backgroundColor: tc('#E0F2FE', 'bg') }]}>
-            <CloudRainIcon size={18} color={tc('#0284C7')} />
-          </View>
-        );
-      default:
-        return (
-          <View style={[styles.iconCircle, { backgroundColor: tc('#F1F5F9', 'bg') }]}>
-            <InfoCircleIcon size={18} color={tc('#64748B')} />
-          </View>
-        );
-    }
-  };
-
-  const getTitleColor = (type) => {
-    switch (type) {
-      case 'ALERT': return '#EF4444';
-      case 'INFO': return '#0284C7';
-      case 'SYSTEM': return '#15803D';
-      case 'WEATHER': return '#0284C7';
-      default: return '#0F172A';
-    }
-  };
+  const items = [
+    ...alerts.map((a) => ({ id: `alert-${a.id}`, at: a.created_at, look: LOOK[a.stage] || LOOK.SENSOR_FAULT, title: t.alertTitle[a.stage] || t.damAlert, body: alertText(a, t) })),
+    ...floods.map((f) => ({ id: `flood-${f.id}`, at: f.created_at, look: LOOK.FLOOD, title: t.floodAt(f.location_name), body: f.description }))
+  ].sort((x, y) => new Date(y.at) - new Date(x.at));
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* Top Header */}
       <View style={styles.header}>
-        {onBack ? (
-          <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-            <ArrowLeftIcon size={22} color={tc('#0F172A')} />
-          </TouchableOpacity>
-        ) : (
-          <View style={{ width: 40 }} />
-        )}
-        <Text style={styles.headerTitle}>Notifications</Text>
+        <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
+          <ArrowLeftIcon size={22} color={tc('#0F172A')} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>{t.alerts}</Text>
         <View style={{ width: 40 }} />
       </View>
 
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={isLoading} onRefresh={fetchRealNotifications} colors={['#0284C7']} />}
+        refreshControl={<RefreshControl refreshing={isLoading} onRefresh={load} colors={['#0284C7']} />}
         showsVerticalScrollIndicator={false}
       >
-        {notifications.map((item) => (
+        {failed && <Text style={styles.failed}>{t.loadFailed}</Text>}
+        {!failed && !isLoading && items.length === 0 && (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>{t.noAlerts}</Text>
+            <Text style={styles.emptySub}>{t.noAlertsSub}</Text>
+          </View>
+        )}
+        {items.map((item) => (
           <View key={item.id} style={styles.notificationCard}>
             <View style={styles.cardHeader}>
               <View style={styles.headerLeft}>
-                {renderIcon(item.type)}
-                <Text style={[styles.cardTitle, { color: getTitleColor(item.type) }]}>
-                  {item.title}
-                </Text>
+                <View style={[styles.iconCircle, { backgroundColor: tc(item.look.bg, 'bg') }]}>
+                  <item.look.Icon size={18} color={tc(item.look.color)} />
+                </View>
+                <Text style={[styles.cardTitle, { color: tc(item.look.color) }]}>{item.title}</Text>
               </View>
-              <Text style={styles.timeText}>{item.time}</Text>
+              <Text style={styles.timeText}>{shortTime(item.at)}</Text>
             </View>
-
             <Text style={styles.cardBody}>{item.body}</Text>
           </View>
         ))}
@@ -177,6 +106,10 @@ export default function NotificationsScreen({ onBack }) {
 }
 
 const lightStyles = StyleSheet.create({
+  failed: { backgroundColor: '#FEF3C7', color: '#B45309', borderRadius: 12, padding: 12, marginBottom: 14, fontSize: 13, fontWeight: '600', overflow: 'hidden' },
+  empty: { alignItems: 'center', paddingVertical: 60 },
+  emptyTitle: { fontSize: 16, fontWeight: '800', color: '#475569' },
+  emptySub: { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6, lineHeight: 19 },
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'

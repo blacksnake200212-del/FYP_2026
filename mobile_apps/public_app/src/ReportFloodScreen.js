@@ -66,7 +66,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
         ? await ImagePicker.requestCameraPermissionsAsync()
         : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Permission needed', fromCamera ? 'Allow camera access to take a photo.' : 'Allow photo access to choose a photo.');
+        Alert.alert(t.permissionTitle, fromCamera ? t.needCamera : t.needPhotos);
         return;
       }
       const options = { mediaTypes: ['images'], quality: 0.5, allowsEditing: false };
@@ -75,7 +75,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
         setPhoto({ uri: res.assets[0].uri, mimeType: res.assets[0].mimeType || 'image/jpeg' });
       }
     } catch (err) {
-      Alert.alert('Photo error', 'Could not open the camera or gallery.');
+      Alert.alert(t.addPhoto, t.photoError);
     }
   };
 
@@ -98,11 +98,11 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
 
   const handleSubmit = async () => {
     if (!description.trim()) {
-      Alert.alert(t.reportFlood, 'Please enter a brief description of the flood situation.');
+      Alert.alert(t.reportFlood, t.needDescription);
       return;
     }
     if (!locationName.trim()) {
-      Alert.alert(t.location, 'Please type the village, road or landmark where you see the flooding.');
+      Alert.alert(t.location, t.needPlace);
       return;
     }
 
@@ -111,7 +111,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
       const photoUrl = await uploadPhoto();
       if (photo && !photoUrl) {
         // keep going without the photo, but tell the citizen
-        Alert.alert('Photo not uploaded', 'Your report will be sent without the photo.');
+        Alert.alert(t.addPhoto, t.photoNotSent);
       }
       const hasGps = Boolean(gps);
       const { error } = await supabase
@@ -134,14 +134,14 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
 
       if (error) {
         console.warn('Supabase Insert Report Error:', error.message);
-        Alert.alert('Report NOT Sent', 'Your report could not be sent. Check your internet connection and try again. In an emergency call 117.');
+        Alert.alert(t.reportFailed, t.reportFailedSub);
         return;
       }
 
       Alert.alert(
-        '✓ ' + t.reportSuccess,
-        'Your report has been sent to the dam operators. Nearby residents will be alerted once it is verified.',
-        [{ text: 'OK', onPress: () => {
+        `✓ ${t.reportSent}`,
+        t.reportSentSub,
+        [{ text: t.ok, onPress: () => {
           setDescription('');
           setPhoto(null);
           if (onReportSubmitted) onReportSubmitted();
@@ -149,18 +149,18 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
       );
     } catch (err) {
       console.warn('Submit error:', err.message);
-      Alert.alert('Report NOT Sent', 'Your report could not be sent. Check your internet connection and try again. In an emergency call 117.');
+      Alert.alert(t.reportFailed, t.reportFailedSub);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const gpsText = {
-    idle: 'Location not found yet',
-    finding: 'Finding your location...',
-    ok: gps ? `GPS ±${Math.round(gps.accuracy || 0)} m  •  ${gps.distanceKm} km from Tabbowa Dam` : '',
-    denied: 'Location permission denied. Type the place below.',
-    failed: 'Could not get GPS. Type the place below.'
+    idle: t.gpsIdle,
+    finding: t.gpsFinding,
+    ok: gps ? t.gpsOk(Math.round(gps.accuracy || 0), gps.distanceKm) : '',
+    denied: t.gpsDenied,
+    failed: t.gpsFailed
   }[gpsState];
 
   return (
@@ -180,7 +180,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
       <View style={[styles.gpsCard, gpsState === 'ok' && styles.gpsCardOk]}>
         <Text style={styles.gpsIcon}>{gpsState === 'ok' ? '📍' : gpsState === 'finding' ? '🛰️' : '⚠️'}</Text>
         <View style={{ flex: 1 }}>
-          <Text style={styles.gpsTitle}>{gpsState === 'ok' ? 'Your location is attached' : 'Your location'}</Text>
+          <Text style={styles.gpsTitle}>{gpsState === 'ok' ? t.gpsAttached : t.gpsTitle}</Text>
           <Text style={styles.gpsSub}>{gpsText}</Text>
           {gps && (
             <Text style={styles.gpsCoords}>{gps.latitude.toFixed(5)}° N, {gps.longitude.toFixed(5)}° E</Text>
@@ -190,7 +190,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
           <ActivityIndicator color={c('#2563EB')} />
         ) : (
           <TouchableOpacity style={styles.changeBtn} onPress={findMyLocation}>
-            <Text style={styles.changeBtnText}>{gpsState === 'ok' ? 'Refresh' : 'Try GPS'}</Text>
+            <Text style={styles.changeBtnText}>{gpsState === 'ok' ? t.refresh : t.tryGps}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -201,7 +201,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
         style={styles.singleInput}
         value={locationName}
         onChangeText={setLocationName}
-        placeholder="Village, road or landmark"
+        placeholder={t.placePlaceholder}
         placeholderTextColor={c('#94A3B8')}
         maxLength={120}
         returnKeyType="done"
@@ -213,18 +213,18 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
         <View style={styles.photoPreviewWrapper}>
           <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
           <TouchableOpacity style={styles.photoRemove} onPress={() => setPhoto(null)}>
-            <Text style={styles.photoRemoveText}>✕ Remove photo</Text>
+            <Text style={styles.photoRemoveText}>✕ {t.removePhoto}</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <View style={styles.photoButtons}>
           <PressableScale containerStyle={{ flex: 1 }} style={styles.photoBtn} onPress={() => pickPhoto(true)}>
             <Text style={styles.photoBtnIcon}>📷</Text>
-            <Text style={styles.photoBtnText}>Take photo</Text>
+            <Text style={styles.photoBtnText}>{t.takePhoto}</Text>
           </PressableScale>
           <PressableScale containerStyle={{ flex: 1 }} style={styles.photoBtn} onPress={() => pickPhoto(false)}>
             <Text style={styles.photoBtnIcon}>🖼️</Text>
-            <Text style={styles.photoBtnText}>From gallery</Text>
+            <Text style={styles.photoBtnText}>{t.fromGallery}</Text>
           </PressableScale>
         </View>
       )}
@@ -243,7 +243,7 @@ export default function ReportFloodScreen({ t, onReportSubmitted, onBack }) {
       <PressableScale style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]} onPress={handleSubmit} disabled={isSubmitting}>
         {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitBtnText}>{t.submitReport}</Text>}
       </PressableScale>
-      <Text style={styles.footNote}>In an emergency call 117 (Disaster Management Centre).</Text>
+      <Text style={styles.footNote}>{t.emergencyNote}</Text>
     </ScrollView>
     </KeyboardAvoidingView>
     </SafeAreaView>

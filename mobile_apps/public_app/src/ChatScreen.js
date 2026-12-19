@@ -6,87 +6,62 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  KeyboardAvoidingView,
-  Platform
+  KeyboardAvoidingView
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemed } from './theme';
 import { ArrowLeftIcon, SendIcon, WaterDropIcon } from './Icons';
 
-export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMAL', gatePercent = 0, isLive = false, weather = null }) {
-  const { styles, c: tc, dark } = useThemed(lightStyles);
+// What the question is about. Words in the three languages; the buttons always work.
+const WORDS = {
+  water: ['water', 'level', 'height', 'ජල', 'මට්ටම', 'நீர்', 'மட்ட'],
+  gate: ['gate', 'open', 'close', 'දොර', 'கதவ'],
+  safe: ['safe', 'flood', 'danger', 'evacuat', 'ආරක්ෂ', 'ගංවතුර', 'අනතුර', 'பாதுகாப்', 'வெள்ள', 'அபாய', 'ஆபத்'],
+  weather: ['weather', 'rain', 'වැස', 'වැසි', 'කාලගුණ', 'மழை', 'வானிலை']
+};
+
+export function topicOf(text) {
+  const lower = text.toLowerCase();
+  // Safety first: "is it safe with this water level" must get the safety answer.
+  return ['safe', 'weather', 'gate', 'water'].find((topic) => WORDS[topic].some((w) => lower.includes(w))) || null;
+}
+
+// Fixed answers from the dam data. Without live data it never says that it is safe.
+export function answer(topic, t, dam, weather) {
+  if (topic === 'weather') {
+    if (!weather || !weather.condition || weather.tempC === null) return t.noWeather;
+    return t.ansWeather(t.condition[weather.condition], weather.tempC, weather.rainChancePct ?? '--');
+  }
+  if (!topic) return t.ansUnknown;
+  if (!dam.isLive) return t.ansOffline;
+  if (dam.stage === 'SENSOR_FAULT' && topic !== 'gate') return t.stageSub.SENSOR_FAULT;
+  if (topic === 'gate') return dam.gate > 0 ? t.ansGateOpen(dam.gate) : t.ansGateClosed;
+  if (topic === 'water') return `${t.ansWater(dam.levelM.toFixed(2), Math.round(dam.level), t.stage[dam.stage])} ${t.stageSub[dam.stage]}`;
+  return dam.stage === 'NORMAL' ? t.stageSub.NORMAL : [t.stageSub[dam.stage], ...t.steps[dam.stage]].join('\n• ');
+}
+
+const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+export default function ChatScreen({ t, dam, weather = null, onBack }) {
+  const { styles, c: tc } = useThemed(lightStyles);
   const [inputText, setInputText] = useState('');
-  const [messages, setMessages] = useState([
-    {
-      id: 'msg-1',
-      sender: 'BOT',
-      text: "Hello! I'm the SDAS Safety Assistant. I answer from the live dam data using fixed safety rules (not AI). Ask about the water level, the gate, safety or the weather.",
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
-  ]);
+  const [messages, setMessages] = useState([{ id: 'hello', sender: 'BOT', text: t.hello, time: now() }]);
   const scrollViewRef = useRef();
 
+  const ask = (text, topic) => {
+    const id = Date.now();
+    setMessages((prev) => [
+      ...prev,
+      { id: `you-${id}`, sender: 'USER', text, time: now() },
+      { id: `bot-${id}`, sender: 'BOT', text: answer(topic, t, dam, weather), time: now() }
+    ]);
+  };
+
   const handleSend = () => {
-    if (!inputText.trim()) return;
-
-    const userText = inputText.trim();
-    const userTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const userMsg = {
-      id: 'msg-' + Date.now(),
-      sender: 'USER',
-      text: userText,
-      time: userTime
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
+    const text = inputText.trim();
+    if (!text) return;
     setInputText('');
-
-    // Generate intelligent Smart Dam live telemetry reply
-    setTimeout(() => {
-      const botTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      let replyText = '';
-      const lower = userText.toLowerCase();
-      // FIX: without live data the stage defaults to NORMAL, and the bot used to tell people
-      // "no flood danger". Never give a safety answer from stale or missing data.
-      const offlineText = 'Live dam data is not available right now, so I cannot confirm it is safe. ' +
-        'Stay away from the river and spillway if water is rising, and follow official advice (DMC hotline 117).';
-
-      if (!isLive && !(lower.includes('weather') || lower.includes('rain'))) {
-        replyText = offlineText;
-      } else if (lower.includes('water') || lower.includes('level') || lower.includes('height')) {
-        const heightM = ((waterLevel / 100) * 3.0).toFixed(2);
-        const heightCm = Math.round((waterLevel / 100) * 300);
-        const statusText = alertKey === 'NORMAL' ? 'It is currently safe.' : `System status: ${alertKey}. Please exercise caution.`;
-        replyText = `The current water level is ${heightM} m (${heightCm} cm), which is ${waterLevel.toFixed(0)}% of capacity. ${statusText}`;
-      } else if (lower.includes('gate') || lower.includes('open') || lower.includes('close')) {
-        replyText = `The sluice gate is currently ${gatePercent > 0 ? `OPEN at ${gatePercent}%` : 'CLOSED'}. Gates are operated automatically according to reservoir water level and flood safety protocols.`;
-      } else if (lower.includes('flood') || lower.includes('danger') || lower.includes('safe') || lower.includes('evacuat')) {
-        if (alertKey === 'NORMAL') {
-          replyText = `Tabbowa Dam is currently at NORMAL level (${waterLevel.toFixed(0)}%). There is no flood warning at this time. Always follow official advice (DMC 117).`;
-        } else {
-          replyText = `Current Alert State: ${alertKey}. Please stay away from riverbanks and spillway channels. Follow official evacuation advisories.`;
-        }
-      } else if (lower.includes('weather') || lower.includes('rain')) {
-        // FIX: was a fixed "Partly Cloudy, 28°C, 78% humidity"
-        if (weather && (weather.tempC !== null || weather.rainChancePct !== null)) {
-          replyText = `Puttalam weather: ${weather.condition || 'unknown'}, ${weather.tempC ?? '--'}°C, humidity ${weather.humidityPct ?? '--'}%, rain chance ${weather.rainChancePct ?? '--'}% in the next hour.`;
-        } else {
-          replyText = 'Weather information is not available right now (no internet).';
-        }
-      } else {
-        replyText = `I am monitoring Tabbowa Dam. Current water level: ${((waterLevel / 100) * 3.0).toFixed(2)} m (${waterLevel.toFixed(0)}%), Gate: ${gatePercent}%, Status: ${alertKey}. How else can I assist you?`;
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: 'bot-' + Date.now(),
-          sender: 'BOT',
-          text: replyText,
-          time: botTime
-        }
-      ]);
-    }, 600);
+    ask(text, topicOf(text));
   };
 
   useEffect(() => {
@@ -104,7 +79,7 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
           <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
             <ArrowLeftIcon size={22} color={tc('#0F172A')} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Safety Assistant</Text>
+          <Text style={styles.headerTitle}>{t.assistant}</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -113,9 +88,9 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
           <View style={styles.botAvatar}>
             <WaterDropIcon size={22} color={tc('#0284C7')} />
           </View>
-          <View>
-            <Text style={styles.botName}>SDAS Safety Assistant</Text>
-            <Text style={styles.botStatus}>Rule-based answers from live dam data</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.botName}>{t.assistant}</Text>
+            <Text style={styles.botStatus}>{t.assistantSub}</Text>
           </View>
         </View>
 
@@ -162,7 +137,7 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
                       isUser ? styles.timeTextUser : styles.timeTextBot
                     ]}
                   >
-                    {m.time} {isUser && '✓✓'}
+                    {m.time}
                   </Text>
                 </View>
               </View>
@@ -170,11 +145,19 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
           })}
         </ScrollView>
 
+        <ScrollView horizontal style={styles.askRow} contentContainerStyle={styles.askContent} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {Object.entries(t.ask).map(([topic, question]) => (
+            <TouchableOpacity key={topic} style={styles.askChip} onPress={() => ask(question, topic)} activeOpacity={0.8}>
+              <Text style={styles.askText}>{question}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
         {/* Bottom Input Bar */}
         <View style={styles.inputContainer}>
           <TextInput
             style={styles.textInput}
-            placeholder="Type a message..."
+            placeholder={t.typeMessage}
             placeholderTextColor={tc('#94A3B8')}
             value={inputText}
             onChangeText={setInputText}
@@ -196,6 +179,10 @@ export default function ChatScreen({ onBack, waterLevel = 0.0, alertKey = 'NORMA
 }
 
 const lightStyles = StyleSheet.create({
+  askRow: { flexGrow: 0, backgroundColor: '#FFFFFF' },
+  askContent: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
+  askChip: { backgroundColor: '#E0F2FE', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 11 },
+  askText: { color: '#0369A1', fontSize: 14, fontWeight: '700' },
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC'

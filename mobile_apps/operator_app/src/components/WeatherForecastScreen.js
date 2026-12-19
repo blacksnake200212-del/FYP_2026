@@ -92,14 +92,14 @@ export default function WeatherForecastScreen({ onBack }) {
         </View>
 
         {/* Alerts & Messages Card */}
-        <View style={styles.alertsCard}>
+        <View style={[styles.alertsCard, nodeOnline && { backgroundColor: '#1E293B', borderColor: '#334155' }]}>
           <View style={styles.alertHeaderRow}>
-            <View style={styles.alertIconWrapper}>
-              <AlertTriangleIcon size={20} color="#10B981" />
+            <View style={[styles.alertIconWrapper, nodeOnline && { backgroundColor: 'rgba(16, 185, 129, 0.2)' }]}>
+              <AlertTriangleIcon size={20} color={nodeOnline ? '#10B981' : '#F87171'} />
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={styles.alertTitle}>Telemetry System Feed</Text>
-              <Text style={styles.alertTime}>
+              <Text style={[styles.alertTitle, nodeOnline && { color: '#F8FAFC' }]}>Dam node</Text>
+              <Text style={[styles.alertTime, nodeOnline && { color: '#94A3B8' }]}>
                 {lastReadingAt ? `Last reading ${lastReadingAt.toLocaleTimeString()}` : 'No readings yet'}
               </Text>
             </View>
@@ -166,6 +166,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E293B',
     borderRadius: 22,
     paddingVertical: 26,
+    paddingHorizontal: 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#334155',
@@ -175,12 +176,14 @@ const styles = StyleSheet.create({
     marginBottom: 8
   },
   heroTitle: {
-    fontSize: 28,
+    textAlign: 'center',
+    fontSize: 24,
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: -0.5
   },
   heroSub: {
+    textAlign: 'center',
     fontSize: 13,
     color: '#94A3B8',
     fontWeight: '500',

@@ -4,7 +4,7 @@ import Svg, { Circle, G, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-export default function CircularGauge({
+export default function CircularGauge({ label = 'Water level',
   percentage = 45,
   status = 'NORMAL',
   statusColor = '#0284C7',
@@ -145,7 +145,7 @@ export default function CircularGauge({
       {/* Center Readout Content */}
       <View style={styles.centerTextContainer}>
         <Text style={[styles.waterLevelLabel, { color: isLight ? '#64748B' : '#94A3B8', fontSize: Math.max(10, size * 0.057) }]}>
-          Water Level
+          {label}
         </Text>
 
         <Text style={[styles.percentValue, { color: isLight ? '#0284C7' : '#FFFFFF', fontSize: size * 0.19, lineHeight: size * 0.22 }]}>
