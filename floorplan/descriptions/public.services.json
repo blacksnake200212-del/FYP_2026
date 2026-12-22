@@ -1,0 +1,13 @@
+{
+  "files": {
+    "mobile_apps/public_app/src/i18n.js": { "name": "Translations", "description": "Holds every piece of app text in English, Sinhala and Tamil, and the list of languages." },
+    "mobile_apps/public_app/src/locationService.js": { "name": "Distance from the dam", "description": "Finds the phone's location and works out how far it is from Tabbowa Dam, used by flood reports and the stay-safe screen." },
+    "mobile_apps/public_app/src/notificationService.js": { "name": "Push alert setup", "description": "Registers the phone for push alerts by saving its address in the database, and shows a notification in the chosen language when an alert arrives." },
+    "mobile_apps/public_app/src/supabaseClient.js": { "name": "Database connection", "description": "Connects the residents' app to the cloud database with the public key and live updates." },
+    "mobile_apps/public_app/src/updateService.js": { "name": "Update check", "description": "Compares the app's version with the latest one listed in the database and says if an update is available." },
+    "mobile_apps/public_app/src/weatherService.js": { "name": "Catchment weather", "description": "Fetches current and forecast rain for the Puttalam area from Open-Meteo, showing blanks if it fails." },
+    "mobile_apps/public_app/src/levelHistory.js": { "name": "Level history loader", "description": "Loads past water levels for a chosen time range and breaks the line where readings are missing, instead of drawing a made-up one." },
+    "mobile_apps/public_app/src/safetyInfo.js": { "name": "Emergency numbers and safe places", "description": "Holds Sri Lanka's emergency phone numbers; the list of safe places near the dam is still empty, waiting for the real ones." },
+    "mobile_apps/public_app/src/useDamStatus.js": { "name": "Live dam status", "description": "Keeps the newest dam reading and whether it is really live, never showing a lower stage than the level itself means." }
+  }
+}

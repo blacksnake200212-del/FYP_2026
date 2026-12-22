@@ -1,0 +1,98 @@
+{
+  "$schema": "floorplan/architecture@1",
+  "project": {
+    "name": "Smart Dam Alert System (SDAS)",
+    "summary": "A flood early-warning system for a dam: a device at the dam measures the water level, opens the sluice gate and sounds alarms on its own, and reports to a cloud database. Operators watch and control it from a phone app and a web dashboard, and the public gets alerts, weather and a place to report flooding in their own app.",
+    "entrypoints": [
+      "mobile_apps/public_app/App.js",
+      "mobile_apps/operator_app/App.js",
+      "web_dashboard/app.js",
+      "backend_ml/app/main.py",
+      "supabase/functions/send-stage-push/index.ts"
+    ]
+  },
+  "audience": "everyone",
+  "nodes": [
+    { "id": "public", "label": "Public app", "kind": "ui", "summary": "The phone app for people living near the dam: live water level, colour-coded alerts, weather, community chat and flood reports, with no sign-in needed.", "paths": ["mobile_apps/public_app/**"] },
+    { "id": "public.screens", "parent": "public", "label": "Screens", "kind": "feature", "summary": "Every page a resident sees, from the welcome and language picker to alerts, weather, chat and the flood report form.", "paths": ["mobile_apps/public_app/src/*Screen.js", "mobile_apps/public_app/src/AlertsTimeline.js", "mobile_apps/public_app/App.js"] },
+    { "id": "public.services", "parent": "public", "label": "Background helpers", "kind": "library", "summary": "Keeps the live dam status and level history, connects to the database, fetches weather, sets up push alerts, holds translations and safety advice, and checks for app updates.", "paths": ["mobile_apps/public_app/src/*Service.js", "mobile_apps/public_app/src/supabaseClient.js", "mobile_apps/public_app/src/i18n.js", "mobile_apps/public_app/src/levelHistory.js", "mobile_apps/public_app/src/safetyInfo.js", "mobile_apps/public_app/src/useDamStatus.js"] },
+    { "id": "public.ui", "parent": "public", "label": "Shared pieces", "kind": "library", "summary": "Reusable visual parts: icons, colours, the round level gauge, the level chart and the update banner.", "paths": ["mobile_apps/public_app/src/Icons.js", "mobile_apps/public_app/src/CircularGauge.js", "mobile_apps/public_app/src/UpdateBanner.js", "mobile_apps/public_app/src/LevelChart.js", "mobile_apps/public_app/src/theme.js", "mobile_apps/public_app/src/DangerAlert.js", "mobile_apps/public_app/babel.config.js"] },
+    { "id": "public.brand", "parent": "public", "label": "Logo and animation", "kind": "library", "summary": "The app's logo, the animated opening screen and shared motion and screen-size settings.", "paths": ["mobile_apps/public_app/src/brand/**"] },
+    { "id": "public.tests", "parent": "public", "label": "Tests", "kind": "test", "summary": "Automatic checks for the residents' app screens and translations.", "paths": ["mobile_apps/public_app/__tests__/**"] },
+
+    { "id": "operator", "label": "Operator app", "kind": "ui", "summary": "The signed-in phone app for dam staff: watch the readings, open or close the gate by hand, send SMS alerts, manage contacts and review flood reports.", "paths": ["mobile_apps/operator_app/**"] },
+    { "id": "operator.screens", "parent": "operator", "label": "Screens", "kind": "feature", "summary": "Sign-in, dashboard, gate control, alerts and SMS, contacts, flood reports, history, weather and settings.", "paths": ["mobile_apps/operator_app/src/components/**", "mobile_apps/operator_app/App.js"] },
+    { "id": "operator.services", "parent": "operator", "label": "Background helpers", "kind": "library", "summary": "Sends gate commands and watches whether the dam device carried them out, talks to the database, fetches weather, suggests actions and checks for app updates.", "paths": ["mobile_apps/operator_app/src/*Service.js", "mobile_apps/operator_app/src/supabaseClient.js", "mobile_apps/operator_app/src/ruleAdvisor.js", "mobile_apps/operator_app/src/levelHistory.js", "mobile_apps/operator_app/src/useLiveReading.js"] },
+    { "id": "operator.ui", "parent": "operator", "label": "Shared pieces", "kind": "library", "summary": "Reusable visual parts: icons, the round gauge, the level chart and the update banner.", "paths": ["mobile_apps/operator_app/src/Icons.js", "mobile_apps/operator_app/src/CircularGauge.js", "mobile_apps/operator_app/src/UpdateBanner.js", "mobile_apps/operator_app/src/LevelChart.js", "mobile_apps/operator_app/babel.config.js"] },
+    { "id": "operator.brand", "parent": "operator", "label": "Logo and animation", "kind": "library", "summary": "The app's logo, the animated opening screen and shared motion and screen-size settings.", "paths": ["mobile_apps/operator_app/src/brand/**"] },
+    { "id": "operator.tests", "parent": "operator", "label": "Tests", "kind": "test", "summary": "Automatic checks for sending gate commands, reconnecting the live dashboard and the main screens.", "paths": ["mobile_apps/operator_app/__tests__/**"] },
+
+    { "id": "dashboard", "label": "Web dashboard", "kind": "ui", "summary": "A control-room website showing live gauges and history, with buttons to send gate commands straight to the dam device and to the database.", "paths": ["web_dashboard/**"] },
+
+    { "id": "device", "label": "Dam device", "kind": "service", "summary": "The program running on the box at the dam: reads the water sensors, decides the alert stage, moves the gate, sounds the siren, sends SMS and reports to the cloud.", "paths": ["firmware/**"] },
+    { "id": "device.brain", "parent": "device", "label": "Decision logic", "kind": "feature", "summary": "Decides which of the four alert stages the dam is in and how far the gate should open, and remembers manual mode across restarts.", "paths": ["firmware/SDAS_ESP32_Firmware/state_machine.*", "firmware/SDAS_ESP32_Firmware/config.h", "firmware/SDAS_ESP32_Firmware/secrets.example.h"] },
+    { "id": "device.hardware", "parent": "device", "label": "Sensors and gate", "kind": "feature", "summary": "Reads the two water-level sensors and the temperature sensor, and drives the gate motor, coloured light and buzzer.", "paths": ["firmware/SDAS_ESP32_Firmware/sensors.*", "firmware/SDAS_ESP32_Firmware/actuators.*"] },
+    { "id": "device.comms", "parent": "device", "label": "Messaging", "kind": "feature", "summary": "Sends readings to the cloud over Wi-Fi, listens for commands, serves a small status page, and sends and receives SMS through the GSM module.", "paths": ["firmware/SDAS_ESP32_Firmware/network_telemetry.*", "firmware/SDAS_ESP32_Firmware/gsm_modem.*"] },
+
+    { "id": "ml", "label": "Advice server", "kind": "service", "summary": "A separate server that uses fixed rules to project the water level an hour ahead, spot faulty sensor readings and rate the flood risk; the apps don't call it.", "paths": ["backend_ml/**"] },
+    { "id": "ml.api", "parent": "ml", "label": "Server", "kind": "feature", "summary": "The web addresses the server answers, plus the prediction, weather and rule logic behind them.", "paths": ["backend_ml/app/**"] },
+    { "id": "ml.tests", "parent": "ml", "label": "Tests", "kind": "test", "summary": "Automatic checks for the server's addresses and its alert rules.", "paths": ["backend_ml/tests/**"] },
+
+    { "id": "db", "label": "Database setup", "kind": "data", "summary": "The tables, access rules and automatic alert triggers for the cloud database, plus starter data.", "paths": ["database/**"] },
+    { "id": "push", "label": "Push alert sender", "kind": "worker", "summary": "A small cloud function that sends a phone notification to every registered resident when the alert stage changes.", "paths": ["supabase/**"] },
+    { "id": "tools", "label": "Tools", "kind": "script", "summary": "Helper scripts and documents: copy readings into a Google Sheet, draw the circuit diagrams and logos, run the dashboard with fake data, and the bench test sheet.", "paths": ["tools/**", "proposal_report/**", "mobile_apps/brand/**", "bench_test/**"] },
+
+    { "id": "supabase", "label": "Supabase (cloud database)", "kind": "external", "summary": "Stores readings, commands, alerts, contacts, reports and chat; every app reads and writes here.", "packages": ["npm:@supabase/supabase-js", "npm:jsr:@supabase"], "hosts": ["*.supabase.co"] },
+    { "id": "mqtt", "label": "MQTT message broker", "kind": "external", "summary": "A public message relay the dashboard uses to send commands straight to the dam device." },
+    { "id": "weather", "label": "Open-Meteo weather", "kind": "external", "summary": "Free weather service for rain forecasts.", "hosts": ["api.open-meteo.com"] },
+    { "id": "expo", "label": "Expo push service", "kind": "external", "summary": "Delivers notifications to residents' phones.", "packages": ["npm:expo-notifications"], "hosts": ["exp.host"] },
+    { "id": "sheets", "label": "Google Sheets", "kind": "external", "summary": "A spreadsheet that keeps a backup copy of the readings." }
+  ],
+  "edges": [
+    { "from": "device.comms", "to": "supabase", "kind": "http", "label": "saves readings, reads commands", "description": "The device posts each reading to the readings table and checks the commands table every few seconds." },
+    { "from": "mqtt", "to": "device.comms", "kind": "event", "label": "commands", "description": "Commands published by the dashboard arrive at the device through the broker." },
+    { "from": "dashboard", "to": "mqtt", "kind": "event", "label": "gate commands" },
+    { "from": "supabase", "to": "push", "kind": "event", "label": "stage changed", "description": "A database trigger calls the push sender when a new alert stage is recorded." },
+    { "from": "push", "to": "expo", "kind": "http", "label": "send notifications" },
+    { "from": "db", "to": "supabase", "kind": "config", "label": "sets up tables and rules" },
+    { "from": "tools", "to": "sheets", "kind": "http", "label": "copies readings" }
+  ],
+  "annotations": [
+    { "path": "web_dashboard/app.js", "note": "Almost all of the dashboard's behaviour lives in this one 1,800-line file.", "tags": ["hotspot"] },
+    { "path": "mobile_apps/operator_app/src/components/ContactsScreen.js", "note": "Over 1,300 lines in one screen; hard to edit safely.", "tags": ["hotspot"] }
+  ],
+  "flows": [
+    {
+      "id": "flood-alert",
+      "title": "Water rises and residents are warned",
+      "steps": [
+        { "node": "device.hardware", "note": "The sensors measure the water level at the dam." },
+        { "node": "device.brain", "note": "The device decides the alert stage and opens the gate if needed, without waiting for the cloud." },
+        { "node": "device.comms", "note": "It sends the reading and stage to the cloud database (and SMS to contacts)." },
+        { "node": "supabase", "note": "The reading is saved; a trigger notices the stage changed." },
+        { "node": "push", "note": "The push sender is called with the new stage." },
+        { "node": "expo", "note": "Expo delivers a notification to every resident's phone." }
+      ]
+    },
+    {
+      "id": "manual-gate",
+      "title": "An operator opens the gate by hand",
+      "steps": [
+        { "node": "operator.screens", "note": "The operator holds the Open button on the gate control screen." },
+        { "node": "operator.services", "note": "The command helper writes the command and then watches for the device to confirm it." },
+        { "node": "supabase", "note": "The command waits in the commands table." },
+        { "node": "device.comms", "note": "The device picks up the command on its next check." },
+        { "node": "device.brain", "note": "It switches to manual mode and moves the gate to the requested position." }
+      ]
+    }
+  ],
+  "tour": [
+    { "node": "device", "title": "The box at the dam", "note": "Everything starts here: a small computer at the dam reads the water level and controls the gate and siren by itself." },
+    { "node": "supabase", "title": "The cloud database", "note": "The device reports here, and every app reads from and writes to it. Commands to the gate also pass through it." },
+    { "node": "operator", "title": "The operator's app", "note": "Dam staff sign in to watch readings and override the gate." },
+    { "node": "public", "title": "The residents' app", "note": "People nearby see the alert level, weather and community updates, and get push alerts." },
+    { "node": "dashboard", "title": "The control-room website", "note": "A browser version of the operator view with live charts and gate buttons." },
+    { "node": "ml", "title": "The advice server", "note": "Forecasts and risk ratings worked out by fixed rules. It runs on its own; the apps don't call it." },
+    { "node": "mobile_apps/operator_app/src/components/GateControlScreen.js", "title": "Gate control screen", "note": "The most important screen: where an operator actually moves the gate." }
+  ]
+}

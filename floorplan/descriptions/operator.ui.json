@@ -1,0 +1,9 @@
+{
+  "files": {
+    "mobile_apps/operator_app/babel.config.js": { "name": "App build settings", "description": "Tells the app builder how to prepare the code for phones." },
+    "mobile_apps/operator_app/src/CircularGauge.js": { "name": "Round level gauge", "description": "Draws the round dial that shows the water level as a filled ring." },
+    "mobile_apps/operator_app/src/Icons.js": { "name": "Icons", "description": "All the small drawn icons used across the operator app's screens." },
+    "mobile_apps/operator_app/src/UpdateBanner.js": { "name": "Update banner", "description": "Shows a strip at the top asking staff to update when a newer version is listed." },
+    "mobile_apps/operator_app/src/LevelChart.js": { "name": "Level chart", "description": "Draws the water level over time, leaving gaps where readings are missing." }
+  }
+}

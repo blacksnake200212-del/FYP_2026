@@ -1,0 +1,17 @@
+{
+  "files": {
+    "mobile_apps/operator_app/App.js": { "name": "Operator app frame", "description": "Starts the operator app, checks the signed-in staff member's profile, and switches between the tabs and screens." },
+    "mobile_apps/operator_app/src/components/AlertsSMSScreen.js": { "name": "Alerts and SMS", "description": "Shows queued SMS jobs, recent alerts and the action log, with a hold-to-send alert button." },
+    "mobile_apps/operator_app/src/components/ContactsScreen.js": { "name": "Contacts and broadcast", "description": "Lists, adds, edits and removes emergency and public contacts, and broadcasts an SMS that is also logged as an alert and a community post." },
+    "mobile_apps/operator_app/src/components/DashboardScreen.js": { "name": "Live dashboard", "description": "Shows the latest water level, stage and gate position as they arrive, with suggested actions and quick gate commands." },
+    "mobile_apps/operator_app/src/components/FloodReportsScreen.js": { "name": "Flood reports review", "description": "Lists flood reports sent in by residents as they arrive and lets staff update or remove them." },
+    "mobile_apps/operator_app/src/components/GateControlScreen.js": { "name": "Gate control", "description": "Shows the gate's real position and mode, sends gate commands that wait for the device to confirm, and lists recent commands." },
+    "mobile_apps/operator_app/src/components/HistoryInsightsScreen.js": { "name": "Level history", "description": "Charts the water level over the last 24 hours, 7 days or 30 days, with the exact highest and lowest reading." },
+    "mobile_apps/operator_app/src/components/HoldButton.js": { "name": "Hold-to-confirm button", "description": "A button that only acts after being held down for two seconds, to stop accidental gate or alert actions." },
+    "mobile_apps/operator_app/src/components/LoginScreen.js": { "name": "Staff sign-in", "description": "Signs staff in with email and password and loads their profile before letting them in." },
+    "mobile_apps/operator_app/src/components/SettingsScreen.js": { "name": "Settings", "description": "Shows the signed-in account, app version and update status, recent logged actions, and a sign-out button." },
+    "mobile_apps/operator_app/src/components/WeatherForecastScreen.js": { "name": "Weather forecast", "description": "Shows the rain forecast for the catchment next to the latest dam readings." },
+    "mobile_apps/operator_app/src/components/ActivityScreen.js": { "name": "Community and activity", "description": "Shows residents' community messages with official replies, the alert history, and the action log for administrators." },
+    "mobile_apps/operator_app/src/components/CommandStatus.js": { "name": "Command progress", "description": "Sends a command and shows its progress from Sent to Received to Done, as the device reports back." }
+  }
+}

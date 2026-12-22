@@ -1,0 +1,11 @@
+{
+  "files": {
+    "mobile_apps/operator_app/src/commandService.js": { "name": "Send gate commands", "description": "Records a command for the dam device, follows it until the device carries it out, refuses it or it expires, and logs operator actions." },
+    "mobile_apps/operator_app/src/ruleAdvisor.js": { "name": "Suggested actions", "description": "Works out the stage, trend and sensor problems from recent readings using the same rules as the device, and suggests what to do." },
+    "mobile_apps/operator_app/src/supabaseClient.js": { "name": "Database connection", "description": "Connects the operator app to the cloud database and keeps the staff member signed in between launches." },
+    "mobile_apps/operator_app/src/updateService.js": { "name": "Update check", "description": "Compares the app's version with the latest one listed in the database and says if an update is needed." },
+    "mobile_apps/operator_app/src/weatherService.js": { "name": "Catchment weather", "description": "Fetches current and forecast rain for the Puttalam area from Open-Meteo, showing blanks if it fails." },
+    "mobile_apps/operator_app/src/levelHistory.js": { "name": "Level history loader", "description": "Loads past water levels for a chosen time range and breaks the line where readings are missing, instead of drawing a made-up one." },
+    "mobile_apps/operator_app/src/useLiveReading.js": { "name": "Latest reading", "description": "Keeps the newest dam reading up to date for any screen that needs it." }
+  }
+}

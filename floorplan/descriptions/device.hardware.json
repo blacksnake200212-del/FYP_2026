@@ -1,0 +1,9 @@
+{
+  "files": {
+    "firmware/SDAS_ESP32_Firmware/actuators.cpp": { "name": "Gate, light and siren", "description": "Moves the gate motor to a set opening, changes the coloured status light and sounds the buzzer." },
+    "firmware/SDAS_ESP32_Firmware/actuators.h": { "name": "Gate and siren outline", "description": "Lists what the gate, light and siren part can do for the rest of the device." },
+    "firmware/SDAS_ESP32_Firmware/sensors.cpp": { "name": "Water level sensors", "description": "Takes turns pinging the two underwater distance sensors, corrects for air temperature, and turns the result into a water level." },
+    "firmware/SDAS_ESP32_Firmware/sensors.h": { "name": "Sensors outline", "description": "Lists the readings the sensor part provides to the rest of the device." }
+  },
+  "routes": {}
+}

@@ -1,0 +1,9 @@
+{
+  "files": {
+    "firmware/SDAS_ESP32_Firmware/gsm_modem.cpp": { "name": "SMS sending and receiving", "description": "Queues and sends warning texts through the SIM card module, reads incoming SMS commands, and resets the module if it stops answering." },
+    "firmware/SDAS_ESP32_Firmware/gsm_modem.h": { "name": "SMS module outline", "description": "Lists what the SMS module can do for the rest of the device program." },
+    "firmware/SDAS_ESP32_Firmware/network_telemetry.cpp": { "name": "Wi-Fi and cloud reporting", "description": "Keeps the device on Wi-Fi, posts readings to the cloud database, picks up gate commands from the database and MQTT, and serves a small status page." },
+    "firmware/SDAS_ESP32_Firmware/network_telemetry.h": { "name": "Cloud reporting outline", "description": "Lists what the Wi-Fi and cloud reporting part can do for the rest of the device program." }
+  },
+  "routes": {}
+}

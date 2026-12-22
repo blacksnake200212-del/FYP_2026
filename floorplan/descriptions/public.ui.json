@@ -1,0 +1,11 @@
+{
+  "files": {
+    "mobile_apps/public_app/babel.config.js": { "name": "App build settings", "description": "Tells the app builder how to prepare the code for phones." },
+    "mobile_apps/public_app/src/CircularGauge.js": { "name": "Round level gauge", "description": "Draws the round dial that shows the water level as a filled ring." },
+    "mobile_apps/public_app/src/Icons.js": { "name": "Icons", "description": "All the small drawn icons used across the residents' app screens." },
+    "mobile_apps/public_app/src/UpdateBanner.js": { "name": "Update banner", "description": "Shows a strip at the top asking residents to update when a newer version is listed." },
+    "mobile_apps/public_app/src/DangerAlert.js": { "name": "Full-screen danger alert", "description": "Covers the whole screen with a red warning when the dam reaches Danger." },
+    "mobile_apps/public_app/src/LevelChart.js": { "name": "Level chart", "description": "Draws the water level over time, leaving gaps where readings are missing." },
+    "mobile_apps/public_app/src/theme.js": { "name": "Light and dark mode", "description": "Swaps every screen's colours between light and dark mode." }
+  }
+}

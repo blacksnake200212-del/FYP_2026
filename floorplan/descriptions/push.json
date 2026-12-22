@@ -1,0 +1,8 @@
+{
+  "files": {
+    "supabase/functions/send-stage-push/index.ts": { "name": "Send stage alert to phones", "description": "When a new alert is recorded, looks up every resident's phone and asks Expo to send them the matching warning text." }
+  },
+  "routes": {
+    "ANY /functions/v1/send-stage-push": { "name": "New alert recorded", "description": "Called with a new alert; skips stages with no message, otherwise pushes the warning to every registered phone." }
+  }
+}

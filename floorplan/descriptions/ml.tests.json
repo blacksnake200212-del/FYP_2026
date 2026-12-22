@@ -1,0 +1,7 @@
+{
+  "files": {
+    "backend_ml/tests/test_api.py": { "name": "Advice server tests", "description": "Checks that the forecast, sensor check, risk and single-reading requests give sensible answers." },
+    "backend_ml/tests/test_rule_engine.py": { "name": "Alert rules tests", "description": "Checks the thresholds match the device, the forecast follows the trend, and bad sensor readings are flagged." }
+  },
+  "routes": {}
+}

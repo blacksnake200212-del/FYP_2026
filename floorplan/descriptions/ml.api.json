@@ -1,0 +1,58 @@
+{
+  "files": {
+    "backend_ml/app/main.py": {
+      "name": "Advice server",
+      "description": "Answers requests for a 1-hour level forecast, sensor checks, a risk stage and Puttalam weather, all worked out by fixed rules."
+    },
+    "backend_ml/app/models.py": {
+      "name": "Request and answer shapes",
+      "description": "Lists exactly what each request to the advice server must contain and what comes back."
+    },
+    "backend_ml/app/rule_engine.py": {
+      "name": "Alert rules",
+      "description": "Works out the alert stage with the same 60/80/85% thresholds as the dam device, projects the level from its recent trend and flags bad sensor readings."
+    },
+    "backend_ml/app/weather_service.py": {
+      "name": "Puttalam weather",
+      "description": "Asks Open-Meteo for current and forecast rain over the dam's catchment area, for the rule-based advice."
+    }
+  },
+  "routes": {
+    "GET /": {
+      "name": "Server info",
+      "description": "Replies with the server's name, version and that it is online."
+    },
+    "HEAD /": {
+      "name": "Server info (quick check)",
+      "description": "Same as server info, used to check the server is up without a reply body."
+    },
+    "GET /health": {
+      "name": "Is it running?",
+      "description": "Replies HEALTHY so hosting can check the server is alive."
+    },
+    "HEAD /health": {
+      "name": "Is it running? (quick check)",
+      "description": "Same health check without a reply body."
+    },
+    "POST /api/v1/forecast": {
+      "name": "Forecast next hour",
+      "description": "Projects the water level an hour ahead from the straight-line trend of the last hour's readings."
+    },
+    "POST /api/v1/anomaly-check": {
+      "name": "Check the sensors",
+      "description": "Flags a sensor that got no echo, two sensors that disagree by over 5 cm, or a sudden jump."
+    },
+    "POST /api/v1/classify-risk": {
+      "name": "Rate the flood risk",
+      "description": "Gives the alert stage for a reading, raising it early when the level is close to the next threshold and rising."
+    },
+    "GET /api/v1/weather/puttalam": {
+      "name": "Catchment weather",
+      "description": "Returns current and forecast rain for the Puttalam catchment from Open-Meteo."
+    },
+    "POST /api/v1/telemetry-hook": {
+      "name": "Check one reading",
+      "description": "Takes one reading and returns both the sensor check and the risk stage; meant for the simulator."
+    }
+  }
+}

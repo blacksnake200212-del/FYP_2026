@@ -1,0 +1,10 @@
+{
+  "files": {
+    "database/alerts_trigger.sql": { "name": "Auto-record stage changes", "description": "Adds a rule so that whenever a new reading's alert stage differs from the last one, an alert is recorded automatically." },
+    "database/rls_hardening.sql": { "name": "Tighter access rules (optional)", "description": "Locks down what the public key can do so strangers can't send gate commands or read contacts; must be run separately after the main setup." },
+    "database/schema.sql": { "name": "Database setup", "description": "Creates every list of records (readings, commands, alerts, contacts, reports, chat and more), the access rules and summary views." },
+    "database/seed_data.sql": { "name": "Starter data", "description": "Fills in the Tabbowa Dam's details, sample contacts and baseline readings for testing." },
+    "database/fix_user_delete.sql": { "name": "Allow deleting staff accounts", "description": "Lets a staff account be deleted while keeping their past commands, logged actions and report checks, with the name link cleared." },
+    "database/storage_flood_photos.sql": { "name": "Flood report photo storage", "description": "Sets up storage for photos on residents' flood reports: the app may only add images up to 5 MB, never list, change or delete them." }
+  }
+}

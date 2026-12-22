@@ -1,0 +1,6 @@
+{
+  "files": {
+    "mobile_apps/public_app/__tests__/i18n.test.js": { "name": "Translation tests", "description": "Checks Sinhala and Tamil have every text English has, and no text is empty or out of date." },
+    "mobile_apps/public_app/__tests__/PublicApp.test.js": { "name": "Residents' app tests", "description": "Checks the app never says safe without live data, works in all three languages, and never claims something was sent when it wasn't." }
+  }
+}

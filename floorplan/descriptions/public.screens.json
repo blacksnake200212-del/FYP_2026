@@ -1,0 +1,16 @@
+{
+  "files": {
+    "mobile_apps/public_app/App.js": { "name": "Residents' app home", "description": "Starts the residents' app in light or dark mode, shows the live level and alert colour with a status card, and moves between the screens." },
+    "mobile_apps/public_app/src/AlertsTimeline.js": { "name": "Alerts timeline", "description": "Lists past alerts and updates as new ones arrive; no screen opens it at the moment." },
+    "mobile_apps/public_app/src/ChatScreen.js": { "name": "Dam assistant chat", "description": "A built-in helper that picks a fixed answer from the current level, stage and weather; it doesn't contact any outside service." },
+    "mobile_apps/public_app/src/CommunityChatScreen.js": { "name": "Community chat", "description": "Lets residents read and post messages to the shared community chat, updating live." },
+    "mobile_apps/public_app/src/CommunityHubScreen.js": { "name": "Community hub", "description": "A menu leading to community chat, community updates and the flood report form." },
+    "mobile_apps/public_app/src/CommunityUpdatesScreen.js": { "name": "Community updates", "description": "Shows recent flood reports from residents alongside official alerts." },
+    "mobile_apps/public_app/src/LanguageScreen.js": { "name": "Choose language", "description": "Lets residents pick English, Sinhala or Tamil." },
+    "mobile_apps/public_app/src/NotificationsScreen.js": { "name": "Notifications", "description": "Lists recent official alerts and flood reports in one feed, with short dates and times." },
+    "mobile_apps/public_app/src/ReportFloodScreen.js": { "name": "Report a flood", "description": "A form for residents to report flooding where they are, with an optional photo, saved for operators to review." },
+    "mobile_apps/public_app/src/WeatherScreen.js": { "name": "Weather", "description": "Shows current conditions and the rain forecast for the area." },
+    "mobile_apps/public_app/src/WelcomeScreen.js": { "name": "Welcome", "description": "The first screen residents see before entering the app." },
+    "mobile_apps/public_app/src/EvacuationScreen.js": { "name": "Stay safe", "description": "What to do now, one-tap emergency calls, safe places with directions and an emergency bag checklist; the safe places list is still empty." }
+  }
+}

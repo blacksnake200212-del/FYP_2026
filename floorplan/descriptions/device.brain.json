@@ -1,0 +1,9 @@
+{
+  "files": {
+    "firmware/SDAS_ESP32_Firmware/config.h": { "name": "Device settings", "description": "The one place for pin wiring, alert thresholds, gate positions, dam measurements and timings the whole device uses." },
+    "firmware/SDAS_ESP32_Firmware/secrets.example.h": { "name": "Passwords template", "description": "A blank template showing which Wi-Fi and cloud passwords the device needs, to be copied and filled in locally." },
+    "firmware/SDAS_ESP32_Firmware/state_machine.cpp": { "name": "Alert stage decisions", "description": "Moves between Normal, Pre-warning, Clear area and Danger with a 3% buffer, sets the gate, light, siren and SMS for each, and holds manual mode until set back to automatic." },
+    "firmware/SDAS_ESP32_Firmware/state_machine.h": { "name": "Alert stages outline", "description": "Names the alert stages and what the decision part offers the rest of the device." }
+  },
+  "routes": {}
+}

@@ -1,0 +1,15 @@
+{
+  "files": {
+    "proposal_report/SDAS_Project_Proposal_Report.html": { "name": "Project proposal report", "description": "The printable web version of the academic project proposal; not part of the running system." },
+    "tools/diagram_generators/fix_schematic.py": { "name": "Fix circuit diagram", "description": "Touches up labels on the saved circuit diagram image." },
+    "tools/diagram_generators/generate_master_schematic.py": { "name": "Draw circuit diagram", "description": "Draws the full colour wiring diagram of the dam device into the hardware documents folder." },
+    "tools/diagram_generators/generate_xl4015_guide.py": { "name": "Draw power board guide", "description": "Draws an illustrated setup guide for the voltage converter board into the hardware documents folder." },
+    "tools/sync_readings_to_sheets.js": { "name": "Copy readings to Google Sheets", "description": "Reads recent readings from the database and posts them to a Google Sheet as a backup copy." },
+    "bench_test/SDAS_Bench_Test_Sheet.html": { "name": "Bench test sheet", "description": "A printable checklist for testing the dam device on the bench." },
+    "mobile_apps/brand/brand_sheet.py": { "name": "Brand sheet maker", "description": "Builds one image showing both apps' logos, icons and opening screens side by side." },
+    "mobile_apps/brand/export_logo.sh": { "name": "Export app logos", "description": "Turns the logo drawings into the picture files each phone app uses for its icon and opening screen." },
+    "mobile_apps/brand/logo_marks.py": { "name": "Logo designs", "description": "Draws the six candidate logo designs and writes out the chosen ones for both apps." },
+    "tools/dashboard_mock/mock_supabase.js": { "name": "Fake database for testing", "description": "Stands in for the real database with made-up data so the dashboard can be tried safely; test use only." },
+    "tools/dashboard_mock/server.js": { "name": "Dashboard test server", "description": "Serves the dashboard with made-up data, so every page can be tried without a dam, an account or the real database." }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "files": {
+    "web_dashboard/app.js": { "name": "Dashboard brain", "description": "Pulls the latest and recent readings from the database, draws gauges and charts, and sends gate commands both to the database and straight to the device over MQTT." },
+    "web_dashboard/index.html": { "name": "Dashboard page", "description": "The layout of the control-room website: gauges, charts, gate buttons, sign-in and the extra pages." },
+    "web_dashboard/rule_advisor.js": { "name": "Suggested actions", "description": "Works out the stage, trend and sensor problems with the same rules as the device and suggests what the operator should do." },
+    "web_dashboard/server.js": { "name": "Local website server", "description": "Serves the dashboard files on this computer, trying the next port if one is busy, and opens it in the browser." },
+    "web_dashboard/styles.css": { "name": "Dashboard look", "description": "The dark control-room colours, layout and phone-size adjustments for the dashboard." },
+    "web_dashboard/console.css": { "name": "Extra pages look", "description": "Styling for the dashboard's extra pages and the parts they share." },
+    "web_dashboard/console.js": { "name": "Dashboard pages", "description": "Runs the dashboard's other pages: moving between them, following commands, flood reports, alerts, history, weather, community messages and the action log." }
+  }
+}

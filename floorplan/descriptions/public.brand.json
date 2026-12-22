@@ -1,0 +1,8 @@
+{
+  "files": {
+    "mobile_apps/public_app/src/brand/AnimatedSplash.js": { "name": "Animated opening screen", "description": "The animated logo shown while the app starts." },
+    "mobile_apps/public_app/src/brand/motion.js": { "name": "Small animations", "description": "Shared animations: fade-ins, buttons that spring when pressed, a pulsing live dot and bottom-bar tabs." },
+    "mobile_apps/public_app/src/brand/responsive.js": { "name": "Screen size helper", "description": "Keeps content to a comfortable width on tablets and large phones." },
+    "mobile_apps/public_app/src/brand/SdasMark.js": { "name": "SDAS logo", "description": "Draws the logo live: the dam's level sensor sending green, yellow or red waves down to the water." }
+  }
+}

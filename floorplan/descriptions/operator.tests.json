@@ -1,0 +1,7 @@
+{
+  "files": {
+    "mobile_apps/operator_app/__tests__/CommandFlow.test.js": { "name": "Gate command tests", "description": "Checks, against a fake database, that the gate screen only reports what the dam device actually confirmed." },
+    "mobile_apps/operator_app/__tests__/DashboardReconnect.test.js": { "name": "Reconnect tests", "description": "Checks the dashboard stops showing old readings after the dam device reconnects." },
+    "mobile_apps/operator_app/__tests__/Screens.test.js": { "name": "Screen tests", "description": "Checks every other operator screen opens with data and the level history is read correctly." }
+  }
+}
