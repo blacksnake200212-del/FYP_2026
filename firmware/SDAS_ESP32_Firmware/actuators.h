@@ -47,6 +47,7 @@ public:
     bool isPolarityCommonAnode() const { return isCommonAnode; }
     void runHardwareCycleTest();
     void writeRGB(bool r_on, bool g_on, bool b_on);
+    void writeRGBLevels(uint8_t r, uint8_t g, uint8_t b); // brightness 0-255 per colour
     
     // Buzzer Diagnostics & Hardware Testing
     void testBuzzerDirect(bool state);
@@ -74,7 +75,6 @@ private:
     bool buzzerState;
     
     AlertState currentAlertState;
-    uint8_t orangePwmCounter;
     
     void writeServoMicroseconds(uint16_t us);
 };

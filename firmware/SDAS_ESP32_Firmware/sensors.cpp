@@ -202,7 +202,7 @@ float SensorManager::measureFilteredUltrasonic(uint8_t trigPin, uint8_t echoPin,
     
     for (int i = 0; i < 3; i++) {
         float d = measureSingleUltrasonic(trigPin, echoPin, speedOfSound);
-        if (d >= 3.0f && d <= SENSOR_MAX_VALID_DIST_CM) {
+        if (d >= 3.0f && d <= SENSOR_MAX_ECHO_DIST_CM) { // out-of-tank distances are still reported, then rejected below
             samples[validCount++] = d;
         } else if (d > 0.0f && d < 3.0f) {
             blindCount++; // echo inside the HC-SR04 blind zone: water is AT the sensor
@@ -299,7 +299,7 @@ SensorData SensorManager::sampleAndVerify() {
         currentData.degraded_mode = true;
         currentData.critical_sensor_fault = false;
     } else {
-        // Both sensors gave no usable reading this cycle.
+        // Both sensors gave no usable reading this cycle (no echo, or further than the tank floor).
         // FIX: one bad cycle (splash, cross-talk) no longer raises a fault + SMS; only
         // SENSOR_FAULT_CONFIRM_CYCLES failures in a row do. The last level is kept meanwhile.
         currentData.sensors_in_agreement = false;

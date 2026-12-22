@@ -6,13 +6,23 @@ ActuatorManager::ActuatorManager()
       currentAngle(0.0f), targetAngle(0.0f), servoStepDeg(SERVO_STEP_DEG), currentPercent(0), targetPercent(0),
       lastServoStepMs(0), currentBuzzerPattern(BUZZER_OFF),
       lastBuzzerToggleMs(0), buzzerState(false),
-      currentAlertState(STATE_NORMAL), orangePwmCounter(0) {}
+      currentAlertState(STATE_NORMAL) {}
 
 void ActuatorManager::begin() {
     // 1. Configure RGB Pins (Common Cathode / Common Anode)
-    pinMode(PIN_LED_RED, OUTPUT);
-    pinMode(PIN_LED_GREEN, OUTPUT);
-    pinMode(PIN_LED_BLUE, OUTPUT);
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcAttach(PIN_LED_RED,   LED_PWM_FREQ, LED_PWM_RES);
+    ledcAttach(PIN_LED_GREEN, LED_PWM_FREQ, LED_PWM_RES);
+    ledcAttach(PIN_LED_BLUE,  LED_PWM_FREQ, LED_PWM_RES);
+#else
+    // Channels 2-4: channels 0 and 1 share the servo's 50 Hz timer
+    ledcSetup(2, LED_PWM_FREQ, LED_PWM_RES);
+    ledcSetup(3, LED_PWM_FREQ, LED_PWM_RES);
+    ledcSetup(4, LED_PWM_FREQ, LED_PWM_RES);
+    ledcAttachPin(PIN_LED_RED, 2);
+    ledcAttachPin(PIN_LED_GREEN, 3);
+    ledcAttachPin(PIN_LED_BLUE, 4);
+#endif
     
     // Load saved polarity & mute preferences from Flash
     Preferences prefs;
@@ -119,17 +129,26 @@ void ActuatorManager::updateServoMotion() {
 
 // Dual Polarity RGB Control (Supports Common Cathode and Common Anode dynamically)
 void ActuatorManager::writeRGB(bool r_on, bool g_on, bool b_on) {
+    writeRGBLevels(r_on ? 255 : 0, g_on ? 255 : 0, b_on ? 255 : 0);
+}
+
+void ActuatorManager::writeRGBLevels(uint8_t r, uint8_t g, uint8_t b) {
     if (isCommonAnode) {
-        // Active LOW (3.3V to Anode): LOW turns LED ON
-        digitalWrite(PIN_LED_RED,   r_on ? LOW : HIGH);
-        digitalWrite(PIN_LED_GREEN, g_on ? LOW : HIGH);
-        digitalWrite(PIN_LED_BLUE,  b_on ? LOW : HIGH);
-    } else {
-        // Active HIGH (GND to Cathode): HIGH turns LED ON
-        digitalWrite(PIN_LED_RED,   r_on ? HIGH : LOW);
-        digitalWrite(PIN_LED_GREEN, g_on ? HIGH : LOW);
-        digitalWrite(PIN_LED_BLUE,  b_on ? HIGH : LOW);
+        // Active LOW (3.3V to Anode): a lower duty is brighter
+        r = 255 - r;
+        g = 255 - g;
+        b = 255 - b;
     }
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcWrite(PIN_LED_RED, r);
+    ledcWrite(PIN_LED_GREEN, g);
+    ledcWrite(PIN_LED_BLUE, b);
+#else
+    // Core 2.x needs 256 (not 255) for a fully-on 8-bit output
+    ledcWrite(2, r == 255 ? 256 : r);
+    ledcWrite(3, g == 255 ? 256 : g);
+    ledcWrite(4, b == 255 ? 256 : b);
+#endif
 }
 
 bool ActuatorManager::togglePolarity() {
@@ -172,13 +191,13 @@ void ActuatorManager::runHardwareCycleTest() {
     delay(1200);
     
     Serial.println("[TEST] Stage 2/4: PRE-WARNING State (Yellow LED, Gate 0%, Siren OFF)");
-    writeRGB(true, true, false);
+    writeRGBLevels(255, LED_YELLOW_GREEN, 0);
     delay(1200);
     
     Serial.println("[TEST] Stage 3/4: CLEAR AREA State (Orange LED, Gate Opening to 20%)");
     setTargetGatePercent(20);
+    writeRGBLevels(255, LED_ORANGE_GREEN, 0);
     for (int i = 0; i < 24; i++) {
-        writeRGB(true, (i % 4 == 0), false);
         updateServoMotion();
         delay(50);
     }
@@ -207,12 +226,12 @@ void ActuatorManager::setRGBAlert(AlertState state) {
             writeRGB(false, true, false);
             break;
         case STATE_PRE_WARNING:
-            // Yellow: 100% Red + 100% Green
-            writeRGB(true, true, false);
+            // Yellow: full red + reduced green (equal parts looked green)
+            writeRGBLevels(255, LED_YELLOW_GREEN, 0);
             break;
         case STATE_CLEAR_AREA:
-            // Orange: 100% Red + 25% Green duty cycle (handled in updateIndicators)
-            writeRGB(true, false, false);
+            // Orange: full red + a little green, steady (it used to flicker red/yellow)
+            writeRGBLevels(255, LED_ORANGE_GREEN, 0);
             break;
         case STATE_DANGER:
             // Pure Red
@@ -229,13 +248,8 @@ void ActuatorManager::setRGBAlert(AlertState state) {
 }
 
 void ActuatorManager::updateIndicators(unsigned long millisNow) {
-    // Update Orange color modulation for CLEAR_AREA stage
-    if (currentAlertState == STATE_CLEAR_AREA) {
-        orangePwmCounter = (orangePwmCounter + 1) % 4;
-        // Red 100%, Green 25% (creates Orange)
-        writeRGB(true, (orangePwmCounter == 0), false);
-    }
-    
+    // The LED is not touched here: its colour is steady PWM. The old orange code rewrote it every
+    // 15 ms, which hid the purple E-STOP light when the stop came during CLEAR AREA.
     updateBuzzer(millisNow);
 }
 

@@ -151,10 +151,7 @@ void SDASStateMachine::checkPhysicalButtons(ActuatorManager* actuators) {
                 }
                 Serial.println("[BUTTON] 🟢 Physical STOP pressed (GPIO22): Released E-STOP! Resumed AUTO mode.");
             } else {
-                triggerEmergencyStop(actuators);
-                if (actuators != nullptr) {
-                    actuators->setRGBAlert(STATE_DANGER); // Red
-                }
+                triggerEmergencyStop(actuators); // also sets the purple E-STOP light
                 Serial.println("[BUTTON] 🔴 Physical STOP pressed (GPIO22): Triggered E-STOP! Sluice gate locked in position.");
             }
         }

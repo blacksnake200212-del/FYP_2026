@@ -7,6 +7,16 @@
 
 static CommandCallback g_commandHandler = nullptr;
 
+// Wi-Fi networks from secrets.h: main first, then the optional backup.
+struct WiFiNetwork { const char* ssid; const char* password; };
+static const WiFiNetwork WIFI_NETWORKS[] = {
+    { WIFI_SSID, WIFI_PASSWORD },
+#if defined(WIFI_SSID_2) && defined(WIFI_PASSWORD_2)
+    { WIFI_SSID_2, WIFI_PASSWORD_2 },
+#endif
+};
+static const uint8_t WIFI_NETWORK_COUNT = sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
+
 // FIX: the web dashboard sends every command over MQTT AND inserts it into Supabase, and the
 // node executed both copies: a broadcast sent every SMS twice and "RGB" toggled twice (no
 // visible change). Remember the last MQTT command and skip the Supabase copy of it.
@@ -153,9 +163,9 @@ async function poll(){
     document.getElementById('gateVal').textContent=d.gate_percent+'%';
     document.getElementById('modeMeta').textContent='Mode: '+(MODES[d.control_mode]||'AUTO')+' | Servo: '+Math.round(d.gate_percent*1.8)+' deg';
     document.getElementById('s1Val').textContent=fmtDist(d.distance_1);
-    document.getElementById('s1Meta').textContent='Status: '+(d.s1_valid?'ECHO OK':'NO ECHO');
+    document.getElementById('s1Meta').textContent='Status: '+(d.s1_valid?'ECHO OK':(d.distance_1>0?'OUT OF RANGE':'NO ECHO'));
     document.getElementById('s2Val').textContent=fmtDist(d.distance_2);
-    document.getElementById('s2Meta').textContent='Status: '+(d.s2_valid?'ECHO OK':'NO ECHO')+' | Agreed: '+(d.sensors_agreed?'YES':'NO');
+    document.getElementById('s2Meta').textContent='Status: '+(d.s2_valid?'ECHO OK':(d.distance_2>0?'OUT OF RANGE':'NO ECHO'))+' | Agreed: '+(d.sensors_agreed?'YES':'NO');
     document.getElementById('dhtVal').textContent=d.dht_valid?(d.temperature_c.toFixed(1)+' C'):'NO READING';
     document.getElementById('dhtMeta').textContent='Humidity: '+(d.dht_valid?(d.humidity_pct.toFixed(1)+'%'):'--')+' | Sound: '+d.sound_mps.toFixed(1)+' m/s';
     document.getElementById('cloudVal').textContent='MQTT: '+(d.mqtt?'ONLINE':'OFFLINE')+' | DB HTTP: '+d.supabase_http;
@@ -209,10 +219,11 @@ void TelemetryManager::begin(CommandCallback cmdCb) {
     WiFi.setSleep(false);
     esp_wifi_set_ps(WIFI_PS_NONE);
     WiFi.setTxPower(WIFI_POWER_19_5dBm);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(WIFI_NETWORKS[wifiIndex].ssid, WIFI_NETWORKS[wifiIndex].password);
     // Give initial association + DHCP a full 12s window before maintainWiFi() retries
     lastWiFiCheckMs = millis();
-    Serial.printf("[WiFi] Connecting to SSID '%s'...\n", WIFI_SSID);
+    Serial.printf("[WiFi] Connecting to SSID '%s' (%u network(s) configured)...\n",
+        WIFI_NETWORKS[wifiIndex].ssid, (unsigned)WIFI_NETWORK_COUNT);
     
     // FIX: get real time over NTP so expired Supabase commands can be ignored
     configTime(0, 0, "pool.ntp.org", "time.google.com");
@@ -290,7 +301,7 @@ void TelemetryManager::maintainWiFi() {
             wasWifiConnected = true;
             wifiFailCount = 0;
             Serial.printf("[WiFi] Connected to '%s' | IP: %s | RSSI: %d dBm | Heap: %u B\n",
-                WIFI_SSID, WiFi.localIP().toString().c_str(), WiFi.RSSI(), (unsigned)ESP.getFreeHeap());
+                WIFI_NETWORKS[wifiIndex].ssid, WiFi.localIP().toString().c_str(), WiFi.RSSI(), (unsigned)ESP.getFreeHeap());
             startLocalWebServer();
         }
         return;
@@ -309,7 +320,7 @@ void TelemetryManager::maintainWiFi() {
         wifiFailCount++;
         if (wifiFailCount == 1) {
             Serial.printf("[WiFi] Still connecting to '%s' (status=%d), retrying...\n",
-                WIFI_SSID, (int)status);
+                WIFI_NETWORKS[wifiIndex].ssid, (int)status);
             WiFi.reconnect();
         } else {
             // Stop stale auto-reconnect first so 2.4 GHz scan succeeds cleanly
@@ -318,26 +329,30 @@ void TelemetryManager::maintainWiFi() {
 
             int n = WiFi.scanNetworks();
             if (n >= 0) {
+                // The current network has just failed twice, so check the other one first and
+                // come back to the current one last. If none is visible, still move on to the
+                // next one, so both keep being tried (a hidden network never shows in a scan).
                 bool foundTarget = false;
-                int targetRssi = 0;
-                int targetChan = 0;
-                for (int i = 0; i < n; i++) {
-                    if (WiFi.SSID(i) == WIFI_SSID) {
-                        foundTarget = true;
-                        targetRssi = WiFi.RSSI(i);
-                        targetChan = WiFi.channel(i);
-                        break;
+                for (uint8_t step = 1; step <= WIFI_NETWORK_COUNT && !foundTarget; step++) {
+                    uint8_t candidate = (wifiIndex + step) % WIFI_NETWORK_COUNT;
+                    for (int i = 0; i < n; i++) {
+                        if (WiFi.SSID(i) == WIFI_NETWORKS[candidate].ssid) {
+                            foundTarget = true;
+                            wifiIndex = candidate;
+                            Serial.printf("[WiFi] Scan found '%s' (RSSI: %d dBm, Ch: %d). Connecting...\n",
+                                WIFI_NETWORKS[candidate].ssid, (int)WiFi.RSSI(i), (int)WiFi.channel(i));
+                            break;
+                        }
                     }
                 }
-                if (foundTarget) {
-                    Serial.printf("[WiFi] Scan found '%s' (RSSI: %d dBm, Ch: %d). Re-associating...\n",
-                        WIFI_SSID, targetRssi, targetChan);
-                } else {
-                    Serial.printf("[WiFi] '%s' NOT found in %d visible 2.4GHz networks! Check hotspot / Maximize Compatibility / secrets.h\n",
-                        WIFI_SSID, n);
+                if (!foundTarget) {
+                    wifiIndex = (wifiIndex + 1) % WIFI_NETWORK_COUNT;
+                    Serial.printf("[WiFi] No configured network found in %d visible 2.4GHz networks! Check hotspot / Maximize Compatibility / secrets.h. Trying '%s'...\n",
+                        n, WIFI_NETWORKS[wifiIndex].ssid);
                 }
             } else {
-                Serial.printf("[WiFi] Scan error (%d). Re-associating to '%s'...\n", n, WIFI_SSID);
+                wifiIndex = (wifiIndex + 1) % WIFI_NETWORK_COUNT;
+                Serial.printf("[WiFi] Scan error (%d). Trying '%s'...\n", n, WIFI_NETWORKS[wifiIndex].ssid);
             }
             WiFi.scanDelete();
 
@@ -345,7 +360,7 @@ void TelemetryManager::maintainWiFi() {
             WiFi.setSleep(false);
             esp_wifi_set_ps(WIFI_PS_NONE);
             WiFi.setTxPower(WIFI_POWER_19_5dBm);
-            WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+            WiFi.begin(WIFI_NETWORKS[wifiIndex].ssid, WIFI_NETWORKS[wifiIndex].password);
             lastWiFiCheckMs = millis();
             wifiFailCount = 0;
         }
@@ -600,7 +615,7 @@ void TelemetryManager::handleWebStatusJson() {
         "\"dht_valid\":%s,\"temperature_c\":%.2f,\"humidity_pct\":%.2f,\"sound_mps\":%.1f,"
         "\"alert_state\":%d,\"control_mode\":%d,\"gate_percent\":%d}",
         ready ? "true" : "false",
-        WIFI_SSID,
+        WIFI_NETWORKS[wifiIndex].ssid,
         ipBuf,
         WiFi.RSSI(),
         millis() / 1000UL,

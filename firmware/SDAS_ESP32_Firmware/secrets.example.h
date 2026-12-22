@@ -9,6 +9,11 @@
 #define WIFI_SSID                "YOUR_WIFI_NAME"
 #define WIFI_PASSWORD            "YOUR_WIFI_PASSWORD"
 
+// Optional backup Wi-Fi, used automatically when the main one is not available.
+// Delete both lines if you only have one network.
+#define WIFI_SSID_2              "YOUR_BACKUP_WIFI_NAME"
+#define WIFI_PASSWORD_2          "YOUR_BACKUP_WIFI_PASSWORD"
+
 // Supabase REST Endpoint (Insert-Only Device Anon Key - NEVER service_role)
 #define SUPABASE_URL             "https://gpxakbveqnzqqpxvtkgf.supabase.co"
 #define SUPABASE_ANON_KEY        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdweGFrYnZlcW56cXFweHZ0a2dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4MzAwNjcsImV4cCI6MjEwNzQwNjA2N30.dv_53Z7HzHIl8e-5BhVBx1OYYbE2L5GhyZZkbzTvEgU"

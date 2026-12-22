@@ -54,6 +54,7 @@ private:
     unsigned long lastMqttReconnectAttemptMs;
     unsigned long lastWiFiCheckMs;
     uint8_t wifiFailCount;
+    uint8_t wifiIndex = 0;   // which entry of WIFI_NETWORKS is in use (0 = main)
     bool wasWifiConnected;
     bool webServerStarted;
     int lastSupabaseHttpCode;

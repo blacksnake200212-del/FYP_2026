@@ -34,6 +34,14 @@
 #define PIN_LED_GREEN        33
 #define PIN_LED_BLUE         13
 
+// LED colour mixing (PWM brightness 0-255). The green LED looks much brighter than the red one,
+// so full red + full green looks green, not yellow. Lower the green value if a colour still
+// looks too green; raise it if it looks too red.
+#define LED_PWM_FREQ         5000
+#define LED_PWM_RES          8
+#define LED_YELLOW_GREEN     90    // PRE-WARNING: red 255 + this much green
+#define LED_ORANGE_GREEN     30    // CLEAR AREA:  red 255 + this much green
+
 // --- Gate Actuator (MG90S Metal Gear Micro Servo) ---
 #define PIN_SERVO            25    // Servo PWM signal (with 330 Ohm series resistor)
 #define SERVO_LEDC_CHANNEL   0
@@ -86,7 +94,12 @@
 #define SENSOR_MAX_DELTA_CM      5.0f  // Max tolerable difference between dual sensors
 #define SENSOR_MAX_RATE_CM_PER_S 15.0f // Physically impossible surge threshold (splashing)
 #define SENSOR_MIN_VALID_DIST_CM 2.0f  // HC-SR04 blind zone limit (closer than 2cm clamped to 100% / DANGER)
-#define SENSOR_MAX_VALID_DIST_CM 400.0f// Greater than 400cm indicates echo loss / out-of-range
+#define SENSOR_MAX_ECHO_DIST_CM  400.0f// HC-SR04 hardware range: anything longer is not a real echo
+// Nothing in the tank is further away than the floor, so a longer distance means the sensor is
+// not pointing into the tank. It used to count as "0% full" (green LED, gate closed); now that
+// sensor is invalid, and if both are invalid it is a SENSOR FAULT (blue LED, gate holds).
+// Same limit as the dashboard (web_dashboard/rule_advisor.js: MOUNT_CM + 5).
+#define SENSOR_MAX_VALID_DIST_CM (SENSOR_MOUNT_HEIGHT_CM + 5.0f)
 
 // FIX: fault handling tunables
 #define SENSOR_FAULT_CONFIRM_CYCLES 3          // 3 failed 2-second cycles in a row = SENSOR FAULT
