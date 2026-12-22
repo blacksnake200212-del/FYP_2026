@@ -18,6 +18,8 @@ SENSOR_MOUNT_HEIGHT_CM = 50.0   # sensor face to tank floor
 TANK_MAX_DEPTH_CM = 40.0        # usable depth (100 %)
 SENSOR_BLIND_ZONE_CM = 2.0      # HC-SR04 cannot measure closer than this
 SENSOR_MAX_DELTA_CM = 5.0       # two sensors must agree within this
+SENSOR_MAX_ECHO_DIST_CM = 400.0 # HC-SR04 hardware range
+ENFORCE_TANK_LIMIT = False      # True: a distance beyond the tank floor is a sensor fault, not "empty"
 THRESH_PREWARN_PCT = 60.0
 THRESH_CLEARAREA_PCT = 80.0
 THRESH_DANGER_PCT = 85.0
@@ -132,10 +134,14 @@ class RuleEngine:
           otherwise                  -> NORMAL
         """
         def valid(d):
-            return d is not None and SENSOR_BLIND_ZONE_CM <= d <= SENSOR_MOUNT_HEIGHT_CM + 5.0
+            max_cm = SENSOR_MOUNT_HEIGHT_CM + 5.0 if ENFORCE_TANK_LIMIT else SENSOR_MAX_ECHO_DIST_CM
+            return d is not None and SENSOR_BLIND_ZONE_CM <= d <= max_cm
+
+        def in_tank(d):  # beyond the tank floor just means "empty"
+            return min(d, SENSOR_MOUNT_HEIGHT_CM)
 
         v1, v2 = valid(s1_cm), valid(s2_cm)
-        delta = round(abs(s1_cm - s2_cm), 2) if (v1 and v2) else None
+        delta = round(abs(in_tank(s1_cm) - in_tank(s2_cm)), 2) if (v1 and v2) else None
         rules_fired = []
 
         if not v1 and not v2:
@@ -157,7 +163,7 @@ class RuleEngine:
 
         if v1 or v2:
             dists = [d for d, ok in ((s1_cm, v1), (s2_cm, v2)) if ok]
-            depth_now = SENSOR_MOUNT_HEIGHT_CM - min(dists)
+            depth_now = SENSOR_MOUNT_HEIGHT_CM - in_tank(min(dists))
             if previous_level_cm is not None and abs(depth_now - previous_level_cm) > MAX_STEP_JUMP_CM:
                 rules_fired.append("R3")
                 if not anomaly:

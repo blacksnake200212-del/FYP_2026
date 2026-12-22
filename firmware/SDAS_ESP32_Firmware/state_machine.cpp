@@ -196,7 +196,7 @@ void SDASStateMachine::checkPhysicalButtons(ActuatorManager* actuators) {
                 if (targetPct >= GATE_PCT_DANGER) {
                     actuators->setRGBAlert(STATE_DANGER); // Red (50%)
                 } else {
-                    actuators->setRGBAlert(STATE_CLEAR_AREA); // Orange (20%)
+                    actuators->setRGBAlert(STATE_CLEAR_AREA); // Yellow (20%)
                 }
             }
             Serial.printf("[BUTTON] 🔼 Physical OPEN pressed (GPIO14) -> Sluice Gate OPENING to %d%% (Manual Lock)\n", targetPct);
@@ -404,7 +404,7 @@ void SDASStateMachine::evaluate(const SensorData& sensorData, ActuatorManager& a
         if (currentStatus.targetGatePercent >= GATE_PCT_DANGER) {
             gateStage = STATE_DANGER;      // 50% Emergency flood release: RED
         } else if (currentStatus.targetGatePercent >= GATE_PCT_CLEAR_AREA) {
-            gateStage = STATE_CLEAR_AREA;  // 20% Advisory relief: ORANGE
+            gateStage = STATE_CLEAR_AREA;  // 20% Advisory relief: YELLOW
         } else if (currentStatus.targetGatePercent > 0) {
             gateStage = STATE_PRE_WARNING; // Partial gate: YELLOW
         }

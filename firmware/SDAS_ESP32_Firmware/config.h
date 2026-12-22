@@ -39,8 +39,8 @@
 // looks too green; raise it if it looks too red.
 #define LED_PWM_FREQ         5000
 #define LED_PWM_RES          8
-#define LED_YELLOW_GREEN     90    // PRE-WARNING: red 255 + this much green
-#define LED_ORANGE_GREEN     30    // CLEAR AREA:  red 255 + this much green
+// Gate closed = green, gate 20% = yellow, gate 50% = red (PRE-WARNING, 60%+ water, is yellow too).
+#define LED_YELLOW_GREEN     90    // yellow = red 255 + this much green
 
 // --- Gate Actuator (MG90S Metal Gear Micro Servo) ---
 #define PIN_SERVO            25    // Servo PWM signal (with 330 Ohm series resistor)
@@ -95,11 +95,18 @@
 #define SENSOR_MAX_RATE_CM_PER_S 15.0f // Physically impossible surge threshold (splashing)
 #define SENSOR_MIN_VALID_DIST_CM 2.0f  // HC-SR04 blind zone limit (closer than 2cm clamped to 100% / DANGER)
 #define SENSOR_MAX_ECHO_DIST_CM  400.0f// HC-SR04 hardware range: anything longer is not a real echo
-// Nothing in the tank is further away than the floor, so a longer distance means the sensor is
-// not pointing into the tank. It used to count as "0% full" (green LED, gate closed); now that
-// sensor is invalid, and if both are invalid it is a SENSOR FAULT (blue LED, gate holds).
-// Same limit as the dashboard (web_dashboard/rule_advisor.js: MOUNT_CM + 5).
-#define SENSOR_MAX_VALID_DIST_CM (SENSOR_MOUNT_HEIGHT_CM + 5.0f)
+// Tank limit switch: what a distance beyond the tank floor means.
+//   0 = tank is empty: 0% full, green LED, gate closed (bench testing without the tank)
+//   1 = sensor is not pointing into the tank: SENSOR FAULT, blue LED, gate holds
+// SAFETY: set to 1 once the sensors are fixed in the tank. With 0, a sensor that has been knocked
+// out of place looks like a safe, empty tank. Change ENFORCE_TANK_LIMIT to match in
+// web_dashboard/rule_advisor.js, operator_app/src/ruleAdvisor.js and backend_ml/app/rule_engine.py.
+#define ENFORCE_TANK_LIMIT       0
+#if ENFORCE_TANK_LIMIT
+  #define SENSOR_MAX_VALID_DIST_CM (SENSOR_MOUNT_HEIGHT_CM + 5.0f)
+#else
+  #define SENSOR_MAX_VALID_DIST_CM SENSOR_MAX_ECHO_DIST_CM
+#endif
 
 // FIX: fault handling tunables
 #define SENSOR_FAULT_CONFIRM_CYCLES 3          // 3 failed 2-second cycles in a row = SENSOR FAULT

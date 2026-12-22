@@ -1,7 +1,8 @@
 // SDAS rule-based advice (same rules as backend_ml/app/rule_engine.py, web_dashboard/rule_advisor.js
 // and the ESP32 config.h). ADVISORY ONLY: the ESP32 always controls the gate.
 export const R = {
-  MOUNT_CM: 50, DEPTH_CM: 40, BLIND_CM: 2, MAX_DELTA_CM: 5,
+  MOUNT_CM: 50, DEPTH_CM: 40, BLIND_CM: 2, MAX_DELTA_CM: 5, MAX_ECHO_CM: 400,
+  ENFORCE_TANK_LIMIT: false, // same switch as ENFORCE_TANK_LIMIT in the ESP32 config.h
   PRE: 60, CLEAR: 80, DANGER: 85,
   STABLE_RATE: 0.02,     // % per minute
   FAST_RATE: 0.5,        // % per minute
@@ -44,11 +45,13 @@ export function trend(points, currentLevel) {
 }
 
 export function sensorCheck(d1, d2) {
-  const valid = (d) => Number.isFinite(d) && d >= R.BLIND_CM && d <= R.MOUNT_CM + 5;
+  const maxCm = R.ENFORCE_TANK_LIMIT ? R.MOUNT_CM + 5 : R.MAX_ECHO_CM;
+  const valid = (d) => Number.isFinite(d) && d >= R.BLIND_CM && d <= maxCm;
   const v1 = valid(d1), v2 = valid(d2);
   if (!v1 && !v2) return { verdict: 'BOTH SENSORS FAULT', level: 'bad', text: 'No valid echo from either sensor. Check 5 V power, level shifter and wiring.' };
   if (!v1 || !v2) { const b = !v1 ? 'S1' : 'S2'; return { verdict: `${b} FAULT`, level: 'warn', text: `${b} gives no valid echo; running on one sensor.` }; }
-  const delta = Math.abs(d1 - d2);
+  // Anything beyond the tank floor simply means "empty", so two far readings agree.
+  const delta = Math.abs(Math.min(d1, R.MOUNT_CM) - Math.min(d2, R.MOUNT_CM));
   if (delta > R.MAX_DELTA_CM) return { verdict: 'SENSORS DISAGREE', level: 'warn', text: `Sensors differ by ${delta.toFixed(1)} cm (limit ${R.MAX_DELTA_CM} cm). Higher water level is used.` };
   return { verdict: 'SENSORS OK', level: 'ok', text: `Both sensors agree (difference ${delta.toFixed(1)} cm).` };
 }

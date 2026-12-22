@@ -60,7 +60,7 @@ void printSerialHelp() {
     Serial.println("  RED / GREEN / BLUE / OFF : Direct color output test on HW-478 LED");
     Serial.println("  TEST LED        : Run automated hardware cycle test on RGB LED");
     Serial.println("  DIAG or SIM     : Run full SIM800L diagnostics (CSQ, CREG, CPIN, Volts)");
-    Serial.println("  TEST            : Run hardware visual & audio cycle (Green->Yellow->Orange->Red)");
+    Serial.println("  TEST            : Run hardware visual & audio cycle (Green->Yellow->Yellow->Red)");
     Serial.println("  LEVEL <0-100>   : Simulate water level % (e.g. LEVEL 25 for Green, LEVEL 65 for Yellow)");
     Serial.println("  LEVEL REAL      : Disable simulation and return to real ultrasonic sensors");
     Serial.println("  OPEN            : Open sluice gate to 20% (Manual mode)");
@@ -173,8 +173,8 @@ void handleSerialCommand(String cmd) {
     } else if (upper.equals("OPEN")) {
         stateMachine.requestManualGatePercent(20, MANUAL_WATCHDOG_TIMEOUT_SEC);
         actuatorManager.setBuzzerPattern(BUZZER_SHORT_BEEP);
-        actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Orange
-        Serial.printf("[CMD] Sluice gate set to 20%% (Manual mode, auto-revert in %d s, Orange LED)\n", MANUAL_WATCHDOG_TIMEOUT_SEC);
+        actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Yellow
+        Serial.printf("[CMD] Sluice gate set to 20%% (Manual mode, auto-revert in %d s, Yellow LED)\n", MANUAL_WATCHDOG_TIMEOUT_SEC);
     } else if (upper.startsWith("OPEN ")) {
         int pct = upper.substring(5).toInt();
         pct = constrain(pct, 0, GATE_PCT_MAX_LIMIT);
@@ -183,7 +183,7 @@ void handleSerialCommand(String cmd) {
         if (pct >= GATE_PCT_DANGER) {
             actuatorManager.setRGBAlert(STATE_DANGER); // Red
         } else if (pct >= GATE_PCT_CLEAR_AREA) {
-            actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Orange
+            actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Yellow
         } else {
             actuatorManager.setRGBAlert(STATE_PRE_WARNING);
         }
@@ -234,7 +234,7 @@ void handleSerialCommand(String cmd) {
         Serial.printf("Alert State:       %d (%s)\n", (int)status.alertState,
             status.alertState == STATE_NORMAL ? "NORMAL (Green)" :
             status.alertState == STATE_PRE_WARNING ? "PRE-WARNING (Yellow)" :
-            status.alertState == STATE_CLEAR_AREA ? "CLEAR AREA (Orange)" :
+            status.alertState == STATE_CLEAR_AREA ? "CLEAR AREA (Yellow)" :
             status.alertState == STATE_DANGER ? "DANGER (Red)" : "SENSOR FAULT (Blue)"); // FIX: the fault LED is blue (purple = E-STOP)
         Serial.printf("Control Mode:      %s\n", status.controlMode == MODE_AUTO ? "AUTO" :
             status.controlMode == MODE_MANUAL ? "MANUAL" : "EMERGENCY");
@@ -289,7 +289,7 @@ void executeRemoteCommand(const char* command, int param) {
         if (clampedParam >= GATE_PCT_DANGER) {
             actuatorManager.setRGBAlert(STATE_DANGER); // Red for 50%
         } else if (clampedParam >= GATE_PCT_CLEAR_AREA) {
-            actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Orange for 20%
+            actuatorManager.setRGBAlert(STATE_CLEAR_AREA); // Yellow for 20%
         } else {
             actuatorManager.setRGBAlert(STATE_PRE_WARNING);
         }
@@ -381,7 +381,7 @@ void loop() {
 
     // ------------------------------------------------------------------------
     // HIGH-FREQUENCY SUB-LOOP (Runs every 15 ms on Core 1)
-    // Smooth servo slew-rate interpolation, danger siren & Orange LED PWM
+    // Smooth servo slew-rate interpolation, danger siren
     // ------------------------------------------------------------------------
     if (now - lastFastUpdateMs >= 15) {
         lastFastUpdateMs = now;

@@ -194,9 +194,9 @@ void ActuatorManager::runHardwareCycleTest() {
     writeRGBLevels(255, LED_YELLOW_GREEN, 0);
     delay(1200);
     
-    Serial.println("[TEST] Stage 3/4: CLEAR AREA State (Orange LED, Gate Opening to 20%)");
+    Serial.println("[TEST] Stage 3/4: CLEAR AREA State (Yellow LED, Gate Opening to 20%)");
     setTargetGatePercent(20);
-    writeRGBLevels(255, LED_ORANGE_GREEN, 0);
+    writeRGBLevels(255, LED_YELLOW_GREEN, 0);
     for (int i = 0; i < 24; i++) {
         updateServoMotion();
         delay(50);
@@ -226,12 +226,9 @@ void ActuatorManager::setRGBAlert(AlertState state) {
             writeRGB(false, true, false);
             break;
         case STATE_PRE_WARNING:
+        case STATE_CLEAR_AREA:
             // Yellow: full red + reduced green (equal parts looked green)
             writeRGBLevels(255, LED_YELLOW_GREEN, 0);
-            break;
-        case STATE_CLEAR_AREA:
-            // Orange: full red + a little green, steady (it used to flicker red/yellow)
-            writeRGBLevels(255, LED_ORANGE_GREEN, 0);
             break;
         case STATE_DANGER:
             // Pure Red

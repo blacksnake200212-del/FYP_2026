@@ -266,12 +266,15 @@ SensorData SensorManager::sampleAndVerify() {
     float fusedDistanceCm = 0.0f;
     
     if (currentData.sensor_1_valid && currentData.sensor_2_valid) {
-        currentData.sensor_delta_cm = fabsf(d1 - d2);
+        // Beyond the tank floor just means "empty", so two far readings agree with each other.
+        float t1 = fminf(d1, SENSOR_MOUNT_HEIGHT_CM);
+        float t2 = fminf(d2, SENSOR_MOUNT_HEIGHT_CM);
+        currentData.sensor_delta_cm = fabsf(t1 - t2);
         
         // --- Step 3: Sensor Voting & Agreement Check ---
         if (currentData.sensor_delta_cm <= SENSOR_MAX_DELTA_CM) {
             // Both agree within 5.0 cm: High-confidence average
-            fusedDistanceCm = (d1 + d2) * 0.5f;
+            fusedDistanceCm = (t1 + t2) * 0.5f;
             currentData.sensors_in_agreement = true;
             currentData.degraded_mode = false;
             currentData.critical_sensor_fault = false;
@@ -299,7 +302,7 @@ SensorData SensorManager::sampleAndVerify() {
         currentData.degraded_mode = true;
         currentData.critical_sensor_fault = false;
     } else {
-        // Both sensors gave no usable reading this cycle (no echo, or further than the tank floor).
+        // Both sensors gave no usable reading this cycle (no echo, or beyond the valid distance).
         // FIX: one bad cycle (splash, cross-talk) no longer raises a fault + SMS; only
         // SENSOR_FAULT_CONFIRM_CYCLES failures in a row do. The last level is kept meanwhile.
         currentData.sensors_in_agreement = false;
